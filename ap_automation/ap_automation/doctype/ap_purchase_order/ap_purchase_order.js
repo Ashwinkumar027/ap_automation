@@ -260,11 +260,15 @@ function update_dynamic_commercial_pills(frm) {
     let bal = flt(frm.doc.balance_due_on_completion) || 0.0;
     let gst_label = frm.doc.gst_type || "Intra-State GST";
 
+    let is_draft = frm.is_new() || (!frm.doc.status || frm.doc.status === 'Draft');
     let sign_status = frm.doc.status || "Draft";
     let sign_badge = "";
     let signatory_label = "";
 
-    if (sign_status === "Active PO" || sign_status === "Completed / Invoiced") {
+    if (is_draft) {
+        sign_badge = `<span class="badge badge-secondary" style="background-color: #64748b; color: white;">Draft (Unsubmitted)</span>`;
+        signatory_label = `Designated: <b>${frm.doc.signatory_name || 'Authorised Signatory'}</b> (Unsigned)`;
+    } else if (sign_status === "Active PO" || sign_status === "Completed / Invoiced") {
         sign_badge = `<span class="badge badge-success" style="background-color: #107C41; color: white;">✔ Digitally Signed & Active</span>`;
         signatory_label = `Signatory: <b>${frm.doc.signatory_name || 'Authorised Signatory'}</b>`;
     } else if (sign_status === "Awaiting Vendor E-Signature") {
