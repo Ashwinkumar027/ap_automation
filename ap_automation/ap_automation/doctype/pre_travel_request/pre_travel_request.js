@@ -12,6 +12,12 @@ frappe.ui.form.on('Pre Travel Request', {
     },
 
     onload: function(frm) {
+        frm.set_df_property('sb_budget', 'hidden', 1);
+        frm.set_df_property('estimated_budget', 'hidden', 1);
+        frm.set_df_property('estimated_budget', 'reqd', 0);
+        frm.set_df_property('status', 'hidden', 1);
+        frm.set_df_property('linked_claim', 'hidden', 1);
+
         if (frm.is_new() && !frm.doc.employee) {
             frappe.call({
                 method: "ap_automation.ap_automation.doctype.employee_reimbursement_claim.employee_reimbursement_claim.get_employee_claim_profile",
@@ -38,9 +44,14 @@ frappe.ui.form.on('Pre Travel Request', {
                 frm.page.btn_primary.show().removeClass('hide');
             }
         });
+        frm.set_df_property('sb_budget', 'hidden', 1);
+        frm.set_df_property('estimated_budget', 'hidden', 1);
+        frm.set_df_property('estimated_budget', 'reqd', 0);
+        frm.set_df_property('status', 'hidden', 1);
         frm.set_df_property('status', 'read_only', 1);
         frm.set_df_property('advance_requested', 'hidden', 1);
         frm.set_df_property('disbursed_advance_amount', 'hidden', 1);
+        frm.set_df_property('linked_claim', 'hidden', 1);
 
         const is_editable = frm.is_new() || !frm.doc.status || [
             'Draft', 'Returned for Correction', 'Returned to Employee', 'Rejected', 'Returned', 'Disputed'

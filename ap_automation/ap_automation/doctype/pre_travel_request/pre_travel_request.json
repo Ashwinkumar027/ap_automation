@@ -156,26 +156,28 @@
   {
    "fieldname": "sb_budget",
    "fieldtype": "Section Break",
+   "hidden": 1,
    "label": "Estimated Travel Budget"
   },
   {
    "fieldname": "estimated_budget",
    "fieldtype": "Currency",
-   "in_list_view": 1,
-   "label": "Estimated Total Budget (INR)",
-   "reqd": 1
+   "hidden": 1,
+   "in_list_view": 0,
+   "label": "Estimated Total Budget (INR)"
   },
   {
    "default": "0",
    "fieldname": "advance_requested",
    "fieldtype": "Currency",
    "hidden": 1,
-   "read_only": 1,
-   "label": "Cash Advance Requested (INR)"
+   "label": "Cash Advance Requested (INR)",
+   "read_only": 1
   },
   {
    "fieldname": "cb_status",
-   "fieldtype": "Column Break"
+   "fieldtype": "Column Break",
+   "hidden": 1
   },
   {
    "default": "0",
@@ -189,14 +191,16 @@
    "default": "Draft",
    "fieldname": "status",
    "fieldtype": "Select",
+   "hidden": 1,
    "in_list_view": 1,
    "label": "Status",
-   "read_only": 1,
-   "options": "Draft\nPending Manager Approval\nApproved\nRejected\nClaim Linked\nClosed"
+   "options": "Draft\nPending Manager Approval\nApproved\nRejected\nClaim Linked\nClosed",
+   "read_only": 1
   },
   {
    "fieldname": "linked_claim",
    "fieldtype": "Link",
+   "hidden": 1,
    "label": "Linked Reimbursement Claim",
    "options": "Employee Reimbursement Claim",
    "read_only": 1
