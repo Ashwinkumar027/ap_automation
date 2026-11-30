@@ -17,6 +17,8 @@ class TestLoopholeAuditSuite(unittest.TestCase):
         frappe.local.db = MagicMock()
         frappe.db = frappe.local.db
         frappe.client_cache = MagicMock()
+        frappe.log_error = MagicMock()
+        frappe._ = lambda msg, *args, **kwargs: msg
 
     @patch("frappe.get_system_settings", return_value="Asia/Kolkata")
     def test_fix_1_capped_po_advance_requests(self, mock_tz):
