@@ -1,12 +1,57 @@
 import os
 import re
+import io
 import base64
 import json
 import hashlib
+import pypdf
 import frappe
 from frappe import _
 from frappe.utils.pdf import get_pdf
 from frappe.utils import format_date, fmt_money, flt, now_datetime
+
+LETTERHEAD_DIR = os.path.join(
+    os.path.dirname(os.path.dirname(__file__)),
+    "public",
+    "letterheads"
+)
+FALLBACK_LETTERHEAD_DIR = "/home/ashwinkumark_quanti/frappe/my-bench/apps/ap_automation/ap_automation/public/letterheads"
+
+COMPANY_LETTERHEAD_SPECS = [
+    # (keywords, filename, top_spacer_mm, bottom_margin_mm)
+    (["insurance"], "aionion_insurance_letterhead.pdf", 52, 24),
+    (["ifsc", "global capital"], "aionion_global_letterhead.pdf", 49, 28),
+    (["investment managers", "investment"], "aionion_investment_letterhead.pdf", 49, 30),
+    (["capital market", "acm"], "acm_letterhead.pdf", 50, 30),
+    (["anshul", "aag"], "aag_letterhead.pdf", 48, 28),
+    (["quanticus"], "quanticus_letterhead.pdf", 49, 28),
+    (["businesses and management", "businesses", "business"], "acm_letterhead.pdf", 50, 30),
+]
+
+
+def get_company_letterhead_spec(company_name: str):
+    """
+    Returns (letterhead_pdf_path, top_spacer_mm, bottom_margin_mm) for a company entity.
+    Returns (None, 0, 0) if no matching letterhead template is found.
+    """
+    if not company_name:
+        return None, 0, 0
+    c_lower = str(company_name).lower().strip()
+    for keywords, fname, top_mm, bot_mm in COMPANY_LETTERHEAD_SPECS:
+        if any(kw in c_lower for kw in keywords):
+            candidates = [
+                os.path.join(LETTERHEAD_DIR, fname),
+                FALLBACK_LETTERHEAD_DIR and os.path.join(FALLBACK_LETTERHEAD_DIR, fname),
+            ]
+            try:
+                candidates.append(frappe.get_app_path("ap_automation", "public", "letterheads", fname))
+            except Exception:
+                pass
+
+            for path in candidates:
+                if path and os.path.exists(path):
+                    return path, top_mm, bot_mm
+    return None, 0, 0
 
 def get_image_base64_from_url_or_path(img_path):
     """
@@ -48,7 +93,13 @@ def get_image_base64_from_url_or_path(img_path):
     return ""
 
 def format_inr(val):
-    return fmt_money(flt(val), currency="INR").replace("₹ ", "₹").replace("₹", "")
+    if val is None or val == "":
+        return "0.00"
+    try:
+        return fmt_money(flt(val), currency="INR").replace("₹ ", "₹").replace("₹", "")
+    except Exception:
+        f = flt(val)
+        return f"{f:,.2f}"
 
 def get_entity_profile(entity_name: str, requested_signatory: str = None):
     """
@@ -60,12 +111,15 @@ def get_entity_profile(entity_name: str, requested_signatory: str = None):
         entity_name = frappe.defaults.get_user_default("Company") or "Quanticus Software Solutions Private Limited"
     
     comp = None
-    if frappe.db.exists("Company", entity_name):
-        comp = frappe.get_doc("Company", entity_name)
-    else:
-        matches = frappe.get_all("Company", filters={"company_name": ["like", f"%{entity_name}%"]}, pluck="name")
-        if matches:
-            comp = frappe.get_doc("Company", matches[0])
+    try:
+        if frappe.db and hasattr(frappe.db, "exists") and frappe.db.exists("Company", entity_name):
+            comp = frappe.get_doc("Company", entity_name)
+        elif frappe.db and hasattr(frappe.db, "get_all"):
+            matches = frappe.get_all("Company", filters={"company_name": ["like", f"%{entity_name}%"]}, pluck="name")
+            if matches:
+                comp = frappe.get_doc("Company", matches[0])
+    except Exception:
+        comp = None
             
     if not comp:
         all_comps = frappe.get_all("Company", pluck="name")
@@ -136,7 +190,7 @@ def get_entity_profile(entity_name: str, requested_signatory: str = None):
     }
 
 
-def render_po_html(doc):
+def render_po_html(doc, on_letterhead: bool = False, top_spacer_mm: int = 0, bottom_margin_mm: int = 0):
     entity_name = doc.company_entity or "Quanticus Software Solutions Private Limited"
     profile = get_entity_profile(entity_name, doc.signatory_name)
 
@@ -322,6 +376,23 @@ def render_po_html(doc):
     else:
         vendor_acceptance_html = ""
 
+    page_margin = "0mm 12mm 0mm 12mm" if on_letterhead else "5mm 12mm 5mm 12mm"
+    body_bg = "background: transparent;" if on_letterhead else ""
+    body_font_size = "9.5px" if on_letterhead else "10px"
+
+    if on_letterhead:
+        header_block = f'<div style="height: {top_spacer_mm}mm; width: 100%;"></div>'
+        footer_block = f'<div style="height: {bottom_margin_mm}mm; width: 100%;"></div>'
+    else:
+        header_block = f"""
+        <div class="header-container">
+            <img src="{profile['logo_b64']}" class="header-logo" alt="{profile['full_name']}">
+            <div class="company-title">{profile['full_name']}</div>
+            <div class="header-divider"></div>
+        </div>
+        """
+        footer_block = profile['footer_html']
+
     html = f"""
     <!DOCTYPE html>
     <html>
@@ -330,15 +401,16 @@ def render_po_html(doc):
         <style>
             @page {{
                 size: A4 portrait;
-                margin: 5mm 12mm 5mm 12mm;
+                margin: {page_margin};
             }}
             body {{
                 font-family: Arial, Helvetica, sans-serif;
                 color: #000000;
                 margin: 0;
                 padding: 0;
-                font-size: 10px;
+                font-size: {body_font_size};
                 line-height: 1.25;
+                {body_bg}
             }}
             .header-container {{
                 text-align: center;
@@ -420,12 +492,7 @@ def render_po_html(doc):
         </style>
     </head>
     <body>
-        <!-- Official Header (Generated dynamically from Company master) -->
-        <div class="header-container">
-            <img src="{profile['logo_b64']}" class="header-logo" alt="{profile['full_name']}">
-            <div class="company-title">{profile['full_name']}</div>
-            <div class="header-divider"></div>
-        </div>
+        {header_block}
 
         <!-- Purchase Order Header -->
         <div class="po-main-title">PURCHASE ORDER</div>
@@ -501,8 +568,8 @@ def render_po_html(doc):
             </tr>
         </table>
 
-        <!-- Dynamic Official Footer from Company Settings -->
-        {profile['footer_html']}
+        <!-- Dynamic Official Footer or Letterhead Spacer -->
+        {footer_block}
     </body>
     </html>
     """
@@ -638,6 +705,62 @@ def approve_and_digitally_sign_po(po_name: str, signatory_name: str = None):
     }
 
 
+def generate_po_pdf_bytes(doc) -> bytes:
+    """
+    Generates PDF bytes for the purchase order.
+    If the company entity has an authentic PDF letterhead, it renders content
+    and stamps it onto the letterhead template using pypdf.
+    Otherwise, it renders standard standalone PDF layout with dynamic headers.
+    """
+    entity_name = getattr(doc, "company_entity", None)
+    letterhead_path, top_spacer, bot_margin = get_company_letterhead_spec(entity_name)
+
+    if letterhead_path and os.path.exists(letterhead_path):
+        html = render_po_html(doc, on_letterhead=True, top_spacer_mm=top_spacer, bottom_margin_mm=bot_margin)
+        options = {
+            "page-size": "A4",
+            "orientation": "Portrait",
+            "margin-top": "0mm",
+            "margin-bottom": "0mm",
+            "margin-left": "0mm",
+            "margin-right": "0mm",
+            "encoding": "UTF-8",
+            "no-outline": None
+        }
+        fg_bytes = get_pdf(html, options=options)
+
+        reader_bg = pypdf.PdfReader(letterhead_path)
+        reader_fg = pypdf.PdfReader(io.BytesIO(fg_bytes))
+        writer = pypdf.PdfWriter()
+
+        bg_page = reader_bg.pages[0]
+        bg_w = float(bg_page.mediabox.width)
+        bg_h = float(bg_page.mediabox.height)
+
+        for fg_page in reader_fg.pages:
+            page_copy = pypdf.PageObject.create_blank_page(width=bg_w, height=bg_h)
+            page_copy.merge_page(bg_page)
+            page_copy.merge_page(fg_page)
+            writer.add_page(page_copy)
+
+        out = io.BytesIO()
+        writer.write(out)
+        return out.getvalue()
+    else:
+        html = render_po_html(doc, on_letterhead=False)
+        options = {
+            "page-size": "A4",
+            "orientation": "Portrait",
+            "margin-top": "6mm",
+            "margin-bottom": "6mm",
+            "margin-left": "10mm",
+            "margin-right": "10mm",
+            "encoding": "UTF-8",
+            "no-outline": None
+        }
+        return get_pdf(html, options=options)
+
+
 @frappe.whitelist()
 def download_purchase_order_pdf(po_name: str):
     """
@@ -653,20 +776,8 @@ def download_purchase_order_pdf(po_name: str):
         doc = frappe.get_doc("Purchase Order", po_name)
     else:
         frappe.throw(_(f"Purchase Order '{po_name}' not found."))
-    html = render_po_html(doc)
 
-    options = {
-        "page-size": "A4",
-        "orientation": "Portrait",
-        "margin-top": "6mm",
-        "margin-bottom": "6mm",
-        "margin-left": "10mm",
-        "margin-right": "10mm",
-        "encoding": "UTF-8",
-        "no-outline": None
-    }
-
-    pdf_content = get_pdf(html, options=options)
+    pdf_content = generate_po_pdf_bytes(doc)
 
     clean_vendor = (doc.vendor_name or "Vendor").replace(" ", "_")
     filename = f"PO_{doc.name}_{clean_vendor}.pdf"

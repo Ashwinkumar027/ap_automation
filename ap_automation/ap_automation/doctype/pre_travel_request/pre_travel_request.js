@@ -12,11 +12,7 @@ frappe.ui.form.on('Pre Travel Request', {
     },
 
     onload: function(frm) {
-        frm.set_df_property('sb_budget', 'hidden', 1);
-        frm.set_df_property('estimated_budget', 'hidden', 1);
-        frm.set_df_property('estimated_budget', 'reqd', 0);
-        frm.set_df_property('status', 'hidden', 1);
-        frm.set_df_property('linked_claim', 'hidden', 1);
+        apply_budget_and_status_visibility(frm);
 
         if (frm.is_new() && !frm.doc.employee) {
             frappe.call({
@@ -44,10 +40,7 @@ frappe.ui.form.on('Pre Travel Request', {
                 frm.page.btn_primary.show().removeClass('hide');
             }
         });
-        frm.set_df_property('sb_budget', 'hidden', 1);
-        frm.set_df_property('estimated_budget', 'hidden', 1);
-        frm.set_df_property('estimated_budget', 'reqd', 0);
-        frm.set_df_property('status', 'hidden', 1);
+        apply_budget_and_status_visibility(frm);
         frm.set_df_property('status', 'read_only', 1);
         frm.set_df_property('advance_requested', 'hidden', 1);
         frm.set_df_property('disbursed_advance_amount', 'hidden', 1);
@@ -227,3 +220,28 @@ frappe.ui.form.on('Pre Travel Client Visit', {
         }
     }
 });
+
+function apply_budget_and_status_visibility(frm) {
+    frm.toggle_display('sb_budget', false);
+    frm.toggle_display('estimated_budget', false);
+    frm.toggle_reqd('estimated_budget', false);
+    frm.toggle_display('status', false);
+    frm.toggle_display('cb_status', false);
+    frm.toggle_display('advance_requested', false);
+    frm.toggle_display('disbursed_advance_amount', false);
+    frm.toggle_display('linked_claim', false);
+
+    frm.set_df_property('sb_budget', 'hidden', 1);
+    frm.set_df_property('estimated_budget', 'hidden', 1);
+    frm.set_df_property('estimated_budget', 'reqd', 0);
+    frm.set_df_property('status', 'hidden', 1);
+    frm.set_df_property('linked_claim', 'hidden', 1);
+
+    if (frm.wrapper) {
+        $(frm.wrapper).find('[data-fieldname="sb_budget"]').hide();
+        $(frm.wrapper).find('[data-fieldname="estimated_budget"]').hide();
+        $(frm.wrapper).find('[data-fieldname="status"]').hide();
+        $(frm.wrapper).find('[data-fieldname="cb_status"]').hide();
+        $(frm.wrapper).find('.section-head:contains("Estimated Travel Budget")').closest('.form-section').hide();
+    }
+}
