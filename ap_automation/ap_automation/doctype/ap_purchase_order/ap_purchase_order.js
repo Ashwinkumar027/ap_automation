@@ -261,9 +261,25 @@ function update_dynamic_commercial_pills(frm) {
     let gst_label = frm.doc.gst_type || "Intra-State GST";
 
     let sign_status = frm.doc.status || "Draft";
-    let sign_badge = `<span class="badge badge-secondary">${sign_status}</span>`;
-    if (sign_status === "Active PO" || frm.doc.signatory_signature_hash) {
+    let sign_badge = "";
+    let signatory_label = "";
+
+    if (sign_status === "Active PO" || sign_status === "Completed / Invoiced") {
         sign_badge = `<span class="badge badge-success" style="background-color: #107C41; color: white;">✔ Digitally Signed & Active</span>`;
+        signatory_label = `Signatory: <b>${frm.doc.signatory_name || 'Authorised Signatory'}</b>`;
+    } else if (sign_status === "Awaiting Vendor E-Signature") {
+        sign_badge = `<span class="badge badge-info" style="background-color: #0284c7; color: white;">Director Certified • Pending Vendor</span>`;
+        signatory_label = `Certified by: <b>${frm.doc.signatory_name || 'Director'}</b>`;
+    } else if (sign_status.startsWith("Pending")) {
+        sign_badge = `<span class="badge badge-warning" style="background-color: #f59e0b; color: white;">⏳ ${sign_status}</span>`;
+        signatory_label = `Designated: <b>${frm.doc.signatory_name || 'Authorised Signatory'}</b> (Pending Approval)`;
+    } else if (sign_status === "Cancelled") {
+        sign_badge = `<span class="badge badge-danger" style="background-color: #ef4444; color: white;">Cancelled</span>`;
+        signatory_label = `Signatory: <b>${frm.doc.signatory_name || 'Authorised Signatory'}</b>`;
+    } else {
+        // Draft / unsubmitted
+        sign_badge = `<span class="badge badge-secondary" style="background-color: #64748b; color: white;">Draft (Unsubmitted)</span>`;
+        signatory_label = `Designated: <b>${frm.doc.signatory_name || 'Authorised Signatory'}</b> (Unsigned)`;
     }
 
     let dashboard_html = `
@@ -292,7 +308,7 @@ function update_dynamic_commercial_pills(frm) {
         <div style="flex: 0.8; min-width: 160px; background: #ffffff; border: 1px solid #e2e8f0; border-left: 4px solid #6366f1; padding: 12px 16px; border-radius: 6px; box-shadow: 0 1px 3px rgba(0,0,0,0.05);">
             <div style="font-size: 11px; color: #64748b; font-weight: 700; text-transform: uppercase;">Status</div>
             <div style="margin: 8px 0;">${sign_badge}</div>
-            <div style="font-size: 11px; color: #475569;">Signatory: <b>${frm.doc.signatory_name || 'Authorised Signatory'}</b></div>
+            <div style="font-size: 11px; color: #475569;">${signatory_label}</div>
         </div>
     </div>
     `;

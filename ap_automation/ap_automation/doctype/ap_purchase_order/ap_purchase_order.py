@@ -170,7 +170,10 @@ class APPurchaseOrder(Document):
         self.calculate_advance_commercials()
         self.ensure_default_terms()
         self.validate_procurement_quotations()
-        self.generate_signatory_hash()
+        if self.status in ("Active PO", "Awaiting Vendor E-Signature", "Completed / Invoiced") or getattr(self, "docstatus", 0) == 1:
+            self.generate_signatory_hash()
+        else:
+            self.signatory_signature_hash = None
         self.ensure_vendor_esign_token()
 
     def fetch_entity_master_data(self):
@@ -314,6 +317,11 @@ class APPurchaseOrder(Document):
 
     def generate_signatory_hash(self):
         """Generates digital hash verifying the authorised signatory and PO contents."""
+        # Signature hash must strictly ONLY exist once approved/signed by Director / Authorised Signatory
+        if self.status in ("Draft", "Pending Assistant Manager Review", "Pending Manager Review", "Pending Admin Manager Review", "Pending HoD Approval", "Cancelled", "", None) and getattr(self, "docstatus", 0) != 1:
+            self.signatory_signature_hash = None
+            return
+
         if not getattr(self, "date_of_issue", None):
             self.date_of_issue = nowdate()
 
