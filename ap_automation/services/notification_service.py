@@ -534,10 +534,10 @@ def notify_on_director_sanction_approved(voucher_doctype: str, voucher_name: str
     doc_url = _get_form_url(voucher_doctype, voucher_name)
 
     recipient = getattr(doc, "custodian", None) or getattr(doc, "owner", None)
-    accounts_mgrs = _get_enabled_role_users(["Accounts Manager", "Accounts Director"])
 
-    # Resolve designated Payment Releaser from AP Approval Matrix
+    # 1. Resolve designated Payment Releaser strictly from AP Approval Matrix
     from ap_automation.services.approval_service import (
+        get_applicable_matrix,
         get_dynamic_payment_releaser_for_company,
         get_matrix_designated_payment_releaser_and_accounts_director
     )
@@ -550,12 +550,26 @@ def notify_on_director_sanction_approved(voucher_doctype: str, voucher_name: str
     director_actor = frappe.session.user if getattr(frappe, "session", None) and frappe.session.user != "Guest" else "Director"
     director_name = frappe.db.get_value("User", director_actor, "full_name") or director_actor
 
+    # 2. Extract Level 3 matrix accounts auditor strictly from this Matrix (zero role lookups)
+    matrix = get_applicable_matrix(voucher_doctype, company, amount)
+    matrix_accounts_auditor = None
+    if matrix:
+        for lvl in getattr(matrix, "approval_levels", []):
+            lvl_name = (lvl.level_name or "").lower()
+            if any(term in lvl_name for term in ["accounts", "audit", "l1 audit", "l2 audit"]):
+                if lvl.designated_approver and frappe.db.get_value("User", lvl.designated_approver, "enabled"):
+                    matrix_accounts_auditor = lvl.designated_approver
+                    break
+
     if releaser and frappe.db.exists("User", releaser):
         releaser_email = _resolve_email(releaser)
         releaser_name = frappe.db.get_value("User", releaser, "full_name") or releaser
 
-        # Build rolling CC: Custodian + Director who sanctioned + Accounts Managers + prior matrix actors
-        cc_candidates = [recipient, director_actor] + accounts_mgrs
+        # STRICT Matrix-only CC: Director who sanctioned + Custodian + matrix accounts auditor (ZERO ROLE SPAM)
+        cc_candidates = [recipient, director_actor]
+        if matrix_accounts_auditor:
+            cc_candidates.append(matrix_accounts_auditor)
+
         cc_users = _get_claim_rolling_cc(doc, exclude_users=[releaser] + cc_candidates)
         for cand in cc_candidates:
             if cand and cand != releaser:
@@ -603,9 +617,20 @@ def notify_on_director_sanction_approved(voucher_doctype: str, voucher_name: str
             is_thread_reply=True
         )
     else:
-        # Fallback when no designated payment releaser is configured in matrix
-        cc_users = _get_claim_rolling_cc(doc, exclude_users=[recipient] + accounts_mgrs)
-        all_recipients = [recipient] + [r for r in accounts_mgrs if r and r != recipient]
+        # Fallback when no designated payment releaser is configured in matrix:
+        # Notify strictly Custodian and Director (ZERO ROLE-BASED NOTIFICATION LEAKAGE)
+        cc_candidates = [director_actor]
+        if matrix_accounts_auditor:
+            cc_candidates.append(matrix_accounts_auditor)
+
+        cc_users = _get_claim_rolling_cc(doc, exclude_users=[recipient] + cc_candidates)
+        for cand in cc_candidates:
+            if cand and cand != recipient:
+                em = _resolve_email(cand)
+                if em and em not in cc_users:
+                    cc_users.append(em)
+
+        all_recipients = [recipient] if recipient else []
 
         subject = f"Approved: Petty Cash #{voucher_name} (₹ {fmt_money(amount)}) approved by Director"
         html = f"""
@@ -615,7 +640,7 @@ def notify_on_director_sanction_approved(voucher_doctype: str, voucher_name: str
                 <h2 style="margin: 4px 0 0 0; color: #14532d; font-size: 20px;">Voucher Approved for Payment</h2>
             </div>
             <p style="color: #334155; font-size: 14px; line-height: 1.5;">
-                Accounts Director (<b>{director_name}</b>) has sanctioned voucher <b>#{voucher_name}</b> for <b>{company}</b>. The claim has passed all approval tiers and is queued for corporate banking payment release.
+                Director (<b>{director_name}</b>) has sanctioned voucher <b>#{voucher_name}</b> for <b>{company}</b>. The claim has passed executive approval and is queued for corporate banking payment release.
             </p>
             <div style="background: #f0fdf4; border: 1px solid #dcfce7; border-radius: 8px; padding: 16px; margin: 20px 0;">
                 <div style="font-size: 13px; color: #166534;">Approved Amount: <b style="font-size: 18px; color: #16a34a;">₹ {fmt_money(amount)}</b></div>
@@ -627,16 +652,17 @@ def notify_on_director_sanction_approved(voucher_doctype: str, voucher_name: str
             </div>
         </div>
         """
-        _send_email_and_desk_alert(
-            recipients=all_recipients,
-            subject=subject,
-            message_html=html,
-            reference_doctype=voucher_doctype,
-            reference_name=voucher_name,
-            alert_type="green",
-            cc=cc_users,
-            is_thread_reply=True
-        )
+        if all_recipients:
+            _send_email_and_desk_alert(
+                recipients=all_recipients,
+                subject=subject,
+                message_html=html,
+                reference_doctype=voucher_doctype,
+                reference_name=voucher_name,
+                alert_type="green",
+                cc=cc_users,
+                is_thread_reply=True
+            )
 
 
 def notify_payment_releaser_on_idfc_upload(
