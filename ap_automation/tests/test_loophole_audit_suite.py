@@ -149,6 +149,72 @@ class TestLoopholeAuditSuite(unittest.TestCase):
             self.assertEqual(res["status"], "existing_draft")
             self.assertEqual(res["claim_name"], "VIC-DRAFT-001")
 
+    @patch("frappe.get_system_settings", return_value="Asia/Kolkata")
+    def test_fix_5_director_sanction_notifies_payment_releaser(self, mock_tz):
+        """Verifies Director Sanction dispatches payment release notification to matrix Level 5 releaser."""
+        from ap_automation.services.director_approval_service import sanction_accounts_director
+
+        mock_matrix = MagicMock()
+        mock_matrix.name = "POL-Aionion Capital Market Services Private Limited-Petty Cash Entry-12311"
+        mock_matrix.company = "Aionion Capital Market Services Private Limited"
+        mock_matrix.document_lane = "Petty Cash Entry"
+        mock_matrix.min_amount = 0.0
+        mock_matrix.max_amount = 0.0
+        mock_matrix.is_active = 1
+
+        def make_level(num, name, approver):
+            lvl = MagicMock()
+            lvl.level_number = num
+            lvl.level_name = name
+            lvl.designated_approver = approver
+            return lvl
+
+        mock_matrix.approval_levels = [
+            make_level(1, "Admin L1 Review", "abdul.k@aionioncapital.com"),
+            make_level(2, "Admin L2 Sign-Off", "azarudeen.sr@aionioncapital.com"),
+            make_level(3, "Accounts L1 Audit", "gokulnath.s@angassociates.com"),
+            make_level(4, "Director Sanction", "anshul.gupta@aionioncapital.com"),
+            make_level(5, "payment releaser", "anish@aionioncapital.com")
+        ]
+
+        mock_pc = MagicMock()
+        mock_pc.doctype = "Petty Cash Entry"
+        mock_pc.name = "PC-2026-TEST01"
+        mock_pc.company = "Aionion Capital Market Services Private Limited"
+        mock_pc.total_amount = 5000.0
+        mock_pc.status = "Approved for Payment"
+        mock_pc.workflow_state = "Audited & Verified by Accounts L1"
+        mock_pc.custodian = "receptionist@aionioncapital.com"
+        mock_pc.owner = "receptionist@aionioncapital.com"
+        mock_pc.approval_trail = []
+
+        frappe.db.exists.return_value = True
+        frappe.db.get_value.return_value = "Anish Releaser"
+
+        with patch("ap_automation.services.approval_service.get_applicable_matrix", return_value=mock_matrix), \
+             patch("frappe.get_doc", side_effect=lambda *args, **kwargs: mock_matrix if (args and args[0] == "AP Approval Matrix") else mock_pc), \
+             patch("frappe.get_all", return_value=[{"name": mock_matrix.name}]), \
+             patch("frappe.get_roles", return_value=["AP Director", "Accounts Director", "Payment Releaser"]), \
+             patch("frappe.session", user="anshul.gupta@aionioncapital.com"), \
+             patch("ap_automation.services.notification_service.fmt_money", side_effect=lambda x: str(x)), \
+             patch("ap_automation.services.notification_service._send_email_and_desk_alert") as mock_send:
+
+            res = sanction_accounts_director(
+                voucher_doctype="Petty Cash Entry",
+                voucher_name="PC-2026-TEST01",
+                director_user="anshul.gupta@aionioncapital.com"
+            )
+            self.assertEqual(res["status"], "SUCCESS")
+            self.assertEqual(mock_send.call_count, 1)
+
+            kw = mock_send.call_args.kwargs
+            # Anish sir (Level 5 Payment Releaser) receives the primary notification
+            self.assertEqual(kw["recipients"], ["anish@aionioncapital.com"])
+            # Anshul sir (Level 4 Director) and Custodian are in CC
+            self.assertIn("anshul.gupta@aionioncapital.com", kw["cc"])
+            self.assertIn("receptionist@aionioncapital.com", kw["cc"])
+            self.assertIn("Action Required: Payment Release for Petty Cash #PC-2026-TEST01", kw["subject"])
+
 
 if __name__ == "__main__":
     unittest.main()

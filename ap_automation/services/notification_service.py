@@ -1,9 +1,14 @@
 def _get_form_url(doctype: str, docname: str) -> str:
     host = ""
-    if getattr(frappe.local, "request", None) and hasattr(frappe.local.request, "host"):
-        host = f"{frappe.local.request.scheme}://{frappe.local.request.host}"
+    try:
+        if getattr(frappe.local, "request", None) and hasattr(frappe.local.request, "host"):
+            host = f"{frappe.local.request.scheme}://{frappe.local.request.host}"
+        if not host:
+            host = frappe.utils.get_url()
+    except Exception:
+        host = ""
     if not host:
-        host = frappe.utils.get_url()
+        host = "https://app.quanticus.com"
     return f"{host}/desk/{doctype.lower().replace(' ', '-')}/{docname}"
 
 """
@@ -248,7 +253,7 @@ def _send_email_and_desk_alert(
                 "message": message_html,
                 "reference_doctype": reference_doctype,
                 "reference_name": reference_name,
-                "now": False
+                "now": True
             }
             if valid_cc:
                 email_kwargs["cc"] = valid_cc
@@ -258,7 +263,11 @@ def _send_email_and_desk_alert(
             else:
                 email_kwargs["message_id"] = thread_root_id
 
-            frappe.sendmail(**email_kwargs)
+            try:
+                frappe.sendmail(**email_kwargs)
+            except Exception:
+                email_kwargs["now"] = False
+                frappe.sendmail(**email_kwargs)
             frappe.db.commit()
         except Exception as e:
             frappe.log_error(f"Failed to send email for {reference_name}: {str(e)}", "AP Notification Error")
@@ -512,7 +521,10 @@ def notify_director_on_l1_audit_completed(voucher_doctype: str, voucher_name: st
 
 
 def notify_on_director_sanction_approved(voucher_doctype: str, voucher_name: str) -> None:
-    """Notifies Custodian and Admin Lead when Director sanctions voucher for payment."""
+    """
+    Notifies Designated Payment Releaser (Level 5) and Custodian/Accounts team
+    when Director sanctions voucher for corporate payment release.
+    """
     if not frappe.db.exists(voucher_doctype, voucher_name):
         return
 
@@ -522,43 +534,109 @@ def notify_on_director_sanction_approved(voucher_doctype: str, voucher_name: str
     doc_url = _get_form_url(voucher_doctype, voucher_name)
 
     recipient = getattr(doc, "custodian", None) or getattr(doc, "owner", None)
-    # Payment Releaser is strictly NOT notified here to preserve Maker-Checker protocol.
-    # Payment Releaser is notified only after Maker uploads to IDFC Portal and clicks 'Payment Release'.
-    accounts_mgrs = _get_role_recipients(["Accounts Manager"])
-    cc_users = _get_claim_rolling_cc(doc, exclude_users=[recipient] + accounts_mgrs)
+    accounts_mgrs = _get_enabled_role_users(["Accounts Manager", "Accounts Director"])
 
-    all_recipients = [recipient] + [r for r in accounts_mgrs if r and r != recipient]
-
-    subject = f"Approved: Petty Cash #{voucher_name} (₹ {fmt_money(amount)}) approved by Director"
-    html = f"""
-    <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 600px; margin: auto; border: 1px solid #bbf7d0; border-radius: 10px; padding: 24px; background: #ffffff;">
-        <div style="border-bottom: 2px solid #16a34a; padding-bottom: 12px; margin-bottom: 16px;">
-            <span style="font-size: 11px; text-transform: uppercase; letter-spacing: 0.1em; color: #15803d; font-weight: 700;">Executive Sanction Completed</span>
-            <h2 style="margin: 4px 0 0 0; color: #14532d; font-size: 20px;">Voucher Approved for Payment</h2>
-        </div>
-        <p style="color: #334155; font-size: 14px; line-height: 1.5;">
-            Accounts Director has sanctioned voucher <b>#{voucher_name}</b> for <b>{company}</b>. The claim has passed all approval tiers and is queued for corporate banking payment release.
-        </p>
-        <div style="background: #f0fdf4; border: 1px solid #dcfce7; border-radius: 8px; padding: 16px; margin: 20px 0;">
-            <div style="font-size: 13px; color: #166534;">Approved Amount: <b style="font-size: 18px; color: #16a34a;">₹ {fmt_money(amount)}</b></div>
-        </div>
-        <div style="text-align: center; margin-top: 24px;">
-            <a href="{doc_url}" style="background: #16a34a; color: #ffffff; padding: 12px 24px; border-radius: 6px; text-decoration: none; font-weight: 600; font-size: 14px; display: inline-block;">
-                View Voucher Details &rarr;
-            </a>
-        </div>
-    </div>
-    """
-    _send_email_and_desk_alert(
-        recipients=all_recipients,
-        subject=subject,
-        message_html=html,
-        reference_doctype=voucher_doctype,
-        reference_name=voucher_name,
-        alert_type="green",
-        cc=cc_users,
-        is_thread_reply=True
+    # Resolve designated Payment Releaser from AP Approval Matrix
+    from ap_automation.services.approval_service import (
+        get_dynamic_payment_releaser_for_company,
+        get_matrix_designated_payment_releaser_and_accounts_director
     )
+
+    releaser = get_dynamic_payment_releaser_for_company(company, voucher_doctype, amount)
+    if not releaser:
+        checker, _ = get_matrix_designated_payment_releaser_and_accounts_director(company, voucher_doctype, amount)
+        releaser = checker
+
+    director_actor = frappe.session.user if getattr(frappe, "session", None) and frappe.session.user != "Guest" else "Director"
+    director_name = frappe.db.get_value("User", director_actor, "full_name") or director_actor
+
+    if releaser and frappe.db.exists("User", releaser):
+        releaser_email = _resolve_email(releaser)
+        releaser_name = frappe.db.get_value("User", releaser, "full_name") or releaser
+
+        # Build rolling CC: Custodian + Director who sanctioned + Accounts Managers + prior matrix actors
+        cc_candidates = [recipient, director_actor] + accounts_mgrs
+        cc_users = _get_claim_rolling_cc(doc, exclude_users=[releaser] + cc_candidates)
+        for cand in cc_candidates:
+            if cand and cand != releaser:
+                em = _resolve_email(cand)
+                if em and em not in cc_users and em != releaser_email:
+                    cc_users.append(em)
+
+        subject = f"Action Required: Payment Release for Petty Cash #{voucher_name} (₹ {fmt_money(amount)}) Sanctioned by Director"
+        html = f"""
+        <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 600px; margin: auto; border: 1px solid #bbf7d0; border-radius: 10px; padding: 24px; background: #ffffff;">
+            <div style="border-bottom: 2px solid #16a34a; padding-bottom: 12px; margin-bottom: 16px;">
+                <span style="font-size: 11px; text-transform: uppercase; letter-spacing: 0.1em; color: #15803d; font-weight: 700;">Director Sanction Completed • Awaiting Disbursal</span>
+                <h2 style="margin: 4px 0 0 0; color: #14532d; font-size: 20px;">Voucher Ready for Payment Release</h2>
+            </div>
+            <p style="color: #334155; font-size: 14px; line-height: 1.5;">
+                Dear <b>{releaser_name}</b>,
+            </p>
+            <p style="color: #334155; font-size: 14px; line-height: 1.5;">
+                Petty Cash Voucher <b>#{voucher_name}</b> for <b>{company}</b> has been reviewed and sanctioned by Director (<b>{director_name}</b>). It is now awaiting your final payment release / IDFC corporate disbursal.
+            </p>
+            <div style="background: #f0fdf4; border: 1px solid #dcfce7; border-radius: 8px; padding: 16px; margin: 20px 0;">
+                <table style="width: 100%; border-collapse: collapse; font-size: 13.5px;">
+                    <tr><td style="padding: 4px 0; color: #64748b; width: 40%;">Voucher ID:</td><td style="padding: 4px 0; color: #0f172a; font-weight: 700;">#{voucher_name}</td></tr>
+                    <tr><td style="padding: 4px 0; color: #64748b;">Company / Entity:</td><td style="padding: 4px 0; color: #0f172a; font-weight: 600;">{company}</td></tr>
+                    <tr><td style="padding: 4px 0; color: #64748b;">Sanctioned By:</td><td style="padding: 4px 0; color: #0f172a; font-weight: 600;">{director_name} ({director_actor})</td></tr>
+                    <tr><td style="padding: 4px 0; color: #64748b;">Beneficiary Custodian:</td><td style="padding: 4px 0; color: #0f172a; font-weight: 600;">{recipient}</td></tr>
+                    <tr><td style="padding: 4px 0; color: #64748b;">Approved Amount:</td><td style="padding: 4px 0; color: #16a34a; font-weight: 800; font-size: 16px;">₹ {fmt_money(amount)}</td></tr>
+                </table>
+            </div>
+            <div style="text-align: center; margin-top: 24px;">
+                <a href="{doc_url}" style="background: #16a34a; color: #ffffff; padding: 12px 24px; border-radius: 6px; text-decoration: none; font-weight: 600; font-size: 14px; display: inline-block;">
+                    Open Voucher in AP Automation &rarr;
+                </a>
+            </div>
+        </div>
+        """
+        _send_email_and_desk_alert(
+            recipients=[releaser_email],
+            subject=subject,
+            message_html=html,
+            reference_doctype=voucher_doctype,
+            reference_name=voucher_name,
+            alert_type="green",
+            cc=cc_users,
+            is_thread_reply=True
+        )
+    else:
+        # Fallback when no designated payment releaser is configured in matrix
+        cc_users = _get_claim_rolling_cc(doc, exclude_users=[recipient] + accounts_mgrs)
+        all_recipients = [recipient] + [r for r in accounts_mgrs if r and r != recipient]
+
+        subject = f"Approved: Petty Cash #{voucher_name} (₹ {fmt_money(amount)}) approved by Director"
+        html = f"""
+        <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 600px; margin: auto; border: 1px solid #bbf7d0; border-radius: 10px; padding: 24px; background: #ffffff;">
+            <div style="border-bottom: 2px solid #16a34a; padding-bottom: 12px; margin-bottom: 16px;">
+                <span style="font-size: 11px; text-transform: uppercase; letter-spacing: 0.1em; color: #15803d; font-weight: 700;">Executive Sanction Completed</span>
+                <h2 style="margin: 4px 0 0 0; color: #14532d; font-size: 20px;">Voucher Approved for Payment</h2>
+            </div>
+            <p style="color: #334155; font-size: 14px; line-height: 1.5;">
+                Accounts Director (<b>{director_name}</b>) has sanctioned voucher <b>#{voucher_name}</b> for <b>{company}</b>. The claim has passed all approval tiers and is queued for corporate banking payment release.
+            </p>
+            <div style="background: #f0fdf4; border: 1px solid #dcfce7; border-radius: 8px; padding: 16px; margin: 20px 0;">
+                <div style="font-size: 13px; color: #166534;">Approved Amount: <b style="font-size: 18px; color: #16a34a;">₹ {fmt_money(amount)}</b></div>
+            </div>
+            <div style="text-align: center; margin-top: 24px;">
+                <a href="{doc_url}" style="background: #16a34a; color: #ffffff; padding: 12px 24px; border-radius: 6px; text-decoration: none; font-weight: 600; font-size: 14px; display: inline-block;">
+                    View Voucher Details &rarr;
+                </a>
+            </div>
+        </div>
+        """
+        _send_email_and_desk_alert(
+            recipients=all_recipients,
+            subject=subject,
+            message_html=html,
+            reference_doctype=voucher_doctype,
+            reference_name=voucher_name,
+            alert_type="green",
+            cc=cc_users,
+            is_thread_reply=True
+        )
 
 
 def notify_payment_releaser_on_idfc_upload(
@@ -3019,7 +3097,7 @@ def notify_po_stage_transition(po_name: str, from_stage: str, to_stage: str, app
                     if em and em not in recipients:
                         recipients.append(em)
                 elif target_level.approver_role:
-                    for u in _get_matrix_or_role_recipients(po.company_entity, target_level.level_number, [target_level.approver_role]):
+                    for u in _get_matrix_or_role_approvers(po.company_entity, "AP Purchase Order", target_level.level_number, [target_level.approver_role]):
                         em = _resolve_email(u)
                         if em and em not in recipients:
                             recipients.append(em)
