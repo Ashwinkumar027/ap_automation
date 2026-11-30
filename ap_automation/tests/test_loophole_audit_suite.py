@@ -215,6 +215,10 @@ class TestLoopholeAuditSuite(unittest.TestCase):
             # Anshul sir (Level 4 Director) and Custodian are in CC
             self.assertIn("anshul.gupta@aionioncapital.com", kw["cc"])
             self.assertIn("receptionist@aionioncapital.com", kw["cc"])
+            # Verify ZERO role-based leakage to non-matrix users
+            self.assertNotIn("abinandh.l@aionioncapital.com", kw["recipients"])
+            self.assertNotIn("abinandh.l@aionioncapital.com", kw["cc"])
+            self.assertNotIn("hr@aionioncapital.com", kw["cc"])
             self.assertIn("Action Required: Payment Release for Petty Cash #PC-2026-TEST01", kw["subject"])
 
 

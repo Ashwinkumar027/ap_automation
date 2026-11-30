@@ -261,23 +261,7 @@ def get_dynamic_payment_releaser_for_company(company: str, doctype: str = "Petty
         except Exception:
             continue
 
-    # 3. Fallback to active users with Payment Releaser role
-    releaser_users = frappe.db.sql("""
-        select hr.parent as user
-        from `tabHas Role` hr
-        join `tabUser` u on hr.parent = u.name
-        where hr.role = 'Payment Releaser' and u.enabled = 1
-    """, as_dict=True)
-    for u in releaser_users:
-        user_email = u["user"]
-        user_perms = frappe.get_all(
-            "User Permission",
-            filters={"user": user_email, "allow": "Company"},
-            fields=["for_value"]
-        )
-        if not user_perms or any(p["for_value"] == company for p in user_perms):
-            return user_email
-
+    # Strict policy: Zero role-based fallback. Releaser must be defined in AP Approval Matrix.
     return None
 
 
