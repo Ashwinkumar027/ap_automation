@@ -221,6 +221,29 @@ class TestLoopholeAuditSuite(unittest.TestCase):
             self.assertNotIn("hr@aionioncapital.com", kw["cc"])
             self.assertIn("Action Required: Payment Release for Petty Cash #PC-2026-TEST01", kw["subject"])
 
+    @patch("frappe.get_system_settings", return_value="Asia/Kolkata")
+    def test_fix_6_draft_po_has_no_premature_digital_signature(self, mock_tz):
+        """Verifies Draft and unapproved POs do NOT generate premature digital signature hashes."""
+        from ap_automation.ap_automation.doctype.ap_purchase_order.ap_purchase_order import APPurchaseOrder
+
+        po = APPurchaseOrder.__new__(APPurchaseOrder)
+        po.name = "PO-2026-11-00008"
+        po.company_entity = "Anshul A Gupta & Associates"
+        po.status = "Draft"
+        po.docstatus = 0
+        po.grand_total = 155402.10
+        po.signatory_name = "Anish Gupta"
+        po.signatory_signature_hash = "PRE_EXISTING_HASH"
+
+        po.generate_signatory_hash()
+        self.assertIsNone(po.signatory_signature_hash)
+
+        # Transition to Active PO generates valid signature hash
+        po.status = "Active PO"
+        po.generate_signatory_hash()
+        self.assertIsNotNone(po.signatory_signature_hash)
+        self.assertTrue(po.signatory_signature_hash.startswith("SHA256:"))
+
 
 if __name__ == "__main__":
     unittest.main()
