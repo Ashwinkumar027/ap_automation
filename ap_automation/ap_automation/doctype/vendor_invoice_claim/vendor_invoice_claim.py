@@ -2324,8 +2324,6 @@ def submit_for_approval(docname: str):
         "status": doc.status,
         "message": f"Urgent Vendor Invoice Claim #{doc.name} sent directly to Payment Releaser." if is_urgent else f"Vendor Invoice Claim #{doc.name} submitted for Manager Approval."
     }
-        "message": f"Claim #{docname} submitted successfully! Routed to Reporting Manager for approval."
-    }
 
 
 @frappe.whitelist()
