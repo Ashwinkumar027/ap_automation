@@ -1724,10 +1724,22 @@ function toggle_category_sections(frm, should_scroll) {
     frm.toggle_display('sb_client_travel', is_client_travel);
     frm.toggle_display('sb_client_travel_summary', (is_client_travel || is_general));
     if (is_general) {
-        // In General Expense, hide mileage-only fields
+        // In General Expense, hide mileage-only fields and expand Food Per Diem column to full width
         frm.toggle_display(['cb_travel_summary_1', 'total_trip_distance_km', 'total_leg_mileage_amount', 'total_toll_parking_amount', 'travel_calculated_amount'], false);
+        if (frm.fields_dict.total_trip_distance_km && frm.fields_dict.total_trip_distance_km.wrapper) {
+            $(frm.fields_dict.total_trip_distance_km.wrapper).closest('.form-column').hide();
+        }
+        if (frm.fields_dict.claim_food_per_diem && frm.fields_dict.claim_food_per_diem.wrapper) {
+            $(frm.fields_dict.claim_food_per_diem.wrapper).closest('.form-column').css({ 'flex': '0 0 100%', 'max-width': '100%' });
+        }
     } else if (is_client_travel) {
         frm.toggle_display(['cb_travel_summary_1', 'total_trip_distance_km', 'total_leg_mileage_amount', 'total_toll_parking_amount', 'travel_calculated_amount'], true);
+        if (frm.fields_dict.total_trip_distance_km && frm.fields_dict.total_trip_distance_km.wrapper) {
+            $(frm.fields_dict.total_trip_distance_km.wrapper).closest('.form-column').show();
+        }
+        if (frm.fields_dict.claim_food_per_diem && frm.fields_dict.claim_food_per_diem.wrapper) {
+            $(frm.fields_dict.claim_food_per_diem.wrapper).closest('.form-column').css({ 'flex': '', 'max-width': '' });
+        }
     }
 
     // 2. Team Lunch / Outing: Show Participants Table & Team Details
