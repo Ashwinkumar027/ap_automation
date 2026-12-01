@@ -242,7 +242,7 @@ frappe.ui.form.on("Vendor Invoice Claim", {
                     // Auto-scroll to missing Upload Bill attachment if any row is incomplete
                     const items = frm.doc.items || [];
                     for (let i = 0; i < items.length; i++) {
-                        const row_att = items[i].tax_invoice_attachment || items[i].invoice_attachment || items[i].bill_attachment;
+                        const row_att = items[i].receipt_attachment || items[i].tax_invoice_attachment || items[i].invoice_attachment || items[i].bill_attachment;
                         if (!row_att) {
                             frm.scroll_to_field('items');
                             frappe.msgprint({
