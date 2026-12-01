@@ -2286,33 +2286,44 @@ def submit_for_approval(docname: str):
     if not inv_att:
         frappe.throw("Invoice Attachment is mandatory before submitting for approval.", title="Missing Invoice Attachment")
 
-    doc.status = "Pending Manager Approval"
-    doc.workflow_state = "Awaiting Manager Approval (PRD Stage 3)"
+    is_urgent = bool(getattr(doc, "is_urgent", 0))
+    if is_urgent:
+        doc.status = "Approved for Payment"
+        doc.workflow_state = "Urgent Payment Release"
+    else:
+        doc.status = "Pending Manager Approval"
+        doc.workflow_state = "Awaiting Manager Approval (PRD Stage 3)"
 
-    # Auto-resolve and bind claimant's dynamic HRMS reporting manager
-    if not getattr(doc, "designated_approver", None) and getattr(doc, "owner", None):
-        claimant_emp = frappe.db.get_value(
-            "Employee",
-            {"user_id": doc.owner, "status": "Active"},
-            ["reports_to"],
-            as_dict=True
-        )
-        if claimant_emp and claimant_emp.reports_to:
-            mgr_user = frappe.db.get_value("Employee", claimant_emp.reports_to, "user_id")
-            if mgr_user:
-                doc.designated_approver = mgr_user
+        # Auto-resolve and bind claimant's dynamic HRMS reporting manager
+        if not getattr(doc, "designated_approver", None) and getattr(doc, "owner", None):
+            claimant_emp = frappe.db.get_value(
+                "Employee",
+                {"user_id": doc.owner, "status": "Active"},
+                ["reports_to"],
+                as_dict=True
+            )
+            if claimant_emp and claimant_emp.reports_to:
+                mgr_user = frappe.db.get_value("Employee", claimant_emp.reports_to, "user_id")
+                if mgr_user:
+                    doc.designated_approver = mgr_user
 
     doc.save(ignore_permissions=True)
     frappe.db.commit()
 
     try:
-        from ap_automation.services.notification_service import notify_vendor_claim_submitted
-        notify_vendor_claim_submitted(docname)
+        if is_urgent:
+            from ap_automation.services.notification_service import notify_urgent_payment_releaser
+            notify_urgent_payment_releaser(doc)
+        else:
+            from ap_automation.services.notification_service import notify_vendor_claim_submitted
+            notify_vendor_claim_submitted(docname)
     except Exception as e:
         frappe.log_error(f"Vendor claim submission notification dispatch: {e}")
 
     return {
-        "status": "Pending Manager Approval",
+        "status": doc.status,
+        "message": f"Urgent Vendor Invoice Claim #{doc.name} sent directly to Payment Releaser." if is_urgent else f"Vendor Invoice Claim #{doc.name} submitted for Manager Approval."
+    }
         "message": f"Claim #{docname} submitted successfully! Routed to Reporting Manager for approval."
     }
 

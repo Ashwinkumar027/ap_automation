@@ -228,11 +228,35 @@ frappe.ui.form.on("Vendor Invoice Claim", {
             }
         }
 
+        // Hide Frappe's default black Submit button when custom workflow buttons are active
+        if (!frm.is_new() && frm.doc.docstatus === 0 && !frm.is_dirty() && frm.page && frm.page.btn_primary) {
+            const btn_text = (frm.page.btn_primary.text() || "").trim();
+            if (btn_text === "Submit") {
+                frm.page.btn_primary.hide();
+            }
+        }
+
         if (status === "Draft" || status === "Disputed") {
             if (!frm.is_new()) {
                 frm.add_custom_button(__('Submit for Approval'), function() {
+                    // Auto-scroll to missing Upload Bill attachment if any row is incomplete
+                    const items = frm.doc.items || [];
+                    for (let i = 0; i < items.length; i++) {
+                        if (!items[i].invoice_attachment) {
+                            frm.scroll_to_field('items');
+                            frappe.msgprint({
+                                title: __('Missing Invoice Attachment'),
+                                indicator: 'red',
+                                message: __('Row #{0}: Please attach the Bill / Invoice in the <b>Upload Bill</b> column before submitting.', [i + 1])
+                            });
+                            return;
+                        }
+                    }
+                    const confirm_msg = frm.doc.is_urgent
+                        ? __('This claim is marked <b>URGENT</b>. Submit directly to the Payment Releaser?')
+                        : __('Are you sure you want to submit this Vendor Invoice Claim for Manager Approval?');
                     frappe.confirm(
-                        __('Are you sure you want to submit this Vendor Invoice Claim for Manager Approval?'),
+                        confirm_msg,
                         function() {
                             frappe.call({
                                 method: 'ap_automation.ap_automation.doctype.vendor_invoice_claim.vendor_invoice_claim.submit_for_approval',
