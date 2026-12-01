@@ -3510,3 +3510,84 @@ def notify_bank_account_rejected(ba_name: str, reason: str) -> None:
         alert_type="red"
     )
 
+
+def notify_urgent_payment_releaser(claim_doc):
+    """
+    Sends a high-priority red-themed urgent payment alert directly to the Payment Releaser
+    resolved from AP Approval Matrix for the AP Vendor Invoice lane.
+    """
+    if not claim_doc or not getattr(claim_doc, "is_urgent", 0):
+        return
+
+    company = getattr(claim_doc, "company", None)
+    matrix_name = None
+    if company:
+        matrix_name = frappe.db.get_value(
+            "AP Approval Matrix",
+            {"company": company, "document_lane": "AP Vendor Invoice", "is_active": 1},
+            "name",
+        )
+    if not matrix_name:
+        matrix_name = frappe.db.get_value(
+            "AP Approval Matrix",
+            {"document_lane": "AP Vendor Invoice", "is_active": 1},
+            "name",
+        )
+
+    recipients = []
+    if matrix_name:
+        levels = frappe.get_all(
+            "AP Approval Level",
+            filters={"parent": matrix_name},
+            fields=["level_number", "level_title", "approver_user"],
+            order_by="level_number desc",
+        )
+        for lvl in levels:
+            title_l = (lvl.get("level_title") or "").lower()
+            if "payment release" in title_l or "releaser" in title_l or "2fa" in title_l:
+                if lvl.get("approver_user"):
+                    recipients.append(lvl["approver_user"])
+                    break
+        if not recipients and levels and levels[0].get("approver_user"):
+            recipients.append(levels[0]["approver_user"])
+
+    if not recipients:
+        return
+
+    vendor_name = getattr(claim_doc, "vendor_name", None) or getattr(claim_doc, "vendor", None) or "Vendor"
+    net_amt = frappe.utils.flt(getattr(claim_doc, "net_payable_amount", 0.0) or getattr(claim_doc, "total_amount", 0.0))
+    reason = getattr(claim_doc, "urgency_reason", None) or "Marked as Urgent by requester"
+    doc_url = frappe.utils.get_url(f"/desk/vendor-invoice-claim/{claim_doc.name}")
+
+    subject = f"[URGENT PAYMENT] Vendor Invoice #{claim_doc.name} - {vendor_name} (INR {net_amt:,.2f})"
+    html = f"""
+    <div style="font-family: Arial, sans-serif; max-width: 640px; border: 2px solid #DC2626; border-radius: 8px; overflow: hidden;">
+        <div style="background-color: #DC2626; color: #FFFFFF; padding: 14px 18px; font-size: 16px; font-weight: 700;">
+            URGENT PAYMENT REQUEST — IMMEDIATE ATTENTION REQUIRED
+        </div>
+        <div style="padding: 18px; background-color: #FFFFFF; color: #1E293B; font-size: 13px; line-height: 1.5;">
+            <div style="background-color: #FEF2F2; border-left: 4px solid #DC2626; padding: 10px 12px; margin-bottom: 14px;">
+                <strong style="color: #991B1B;">Urgency Reason:</strong> {reason}
+            </div>
+            <p><strong>Claim ID:</strong> {claim_doc.name}<br>
+               <strong>Vendor:</strong> {vendor_name}<br>
+               <strong>Company:</strong> {company or '-'}<br>
+               <strong>Net Payable:</strong> INR {net_amt:,.2f}</p>
+            <p style="margin-top: 16px;">
+                <a href="{doc_url}" style="background-color: #DC2626; color: #FFFFFF; padding: 10px 18px; text-decoration: none; border-radius: 5px; font-weight: 700;">
+                    Open Urgent Vendor Invoice
+                </a>
+            </p>
+        </div>
+    </div>
+    """
+
+    _send_email_and_desk_alert(
+        recipients=recipients,
+        subject=subject,
+        message_html=html,
+        reference_doctype="Vendor Invoice Claim",
+        reference_name=claim_doc.name,
+        alert_type="red",
+    )
+

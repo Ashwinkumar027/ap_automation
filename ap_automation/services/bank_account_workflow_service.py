@@ -2,9 +2,63 @@
 # For license information, please see license.txt
 
 from typing import Dict, Any, Optional
+import re
+import json
+import urllib.request
+import urllib.error
 import frappe
 from frappe import _
 from frappe.utils import now_datetime, flt
+
+
+@frappe.whitelist()
+def verify_ifsc_against_public_directory(ifsc_code: str, expected_bank_name: Optional[str] = None) -> Dict[str, Any]:
+    """
+    Validates Indian IFSC format and verifies it against the free public Razorpay IFSC directory
+    (https://ifsc.razorpay.com/<IFSC>). Falls back gracefully if network is unavailable.
+    """
+    code = (ifsc_code or "").strip().upper()
+    if not re.match(r"^[A-Z]{4}0[A-Z0-9]{6}$", code):
+        return {
+            "valid": False,
+            "error": f"Invalid IFSC format '{code}'. Must be 11 characters (e.g., HDFC0001234).",
+        }
+
+    url = f"https://ifsc.razorpay.com/{code}"
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "AP-Automation/1.0"})
+        with urllib.request.urlopen(req, timeout=4) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+            official_bank = (data.get("BANK") or "").strip()
+            if expected_bank_name and official_bank:
+                exp_clean = expected_bank_name.strip().lower()
+                off_clean = official_bank.lower()
+                # Check if at least the primary bank keyword overlaps
+                exp_first = exp_clean.split()[0] if exp_clean else ""
+                if exp_first and exp_first not in off_clean and off_clean not in exp_clean:
+                    return {
+                        "valid": False,
+                        "bank": official_bank,
+                        "branch": data.get("BRANCH", ""),
+                        "error": f"IFSC '{code}' belongs to '{official_bank}', which does not match Bank Name '{expected_bank_name}'.",
+                    }
+            return {
+                "valid": True,
+                "bank": official_bank,
+                "branch": data.get("BRANCH", ""),
+                "city": data.get("CITY", ""),
+                "state": data.get("STATE", ""),
+            }
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            return {
+                "valid": False,
+                "error": f"IFSC Code '{code}' was not found in the public RBI/NPCI IFSC directory.",
+            }
+        return {"valid": True, "warning": f"IFSC directory returned HTTP {e.code}; format validated."}
+    except Exception:
+        # Offline / timeout fallback: allow valid format without blocking operations
+        return {"valid": True, "warning": "IFSC directory unreachable; format validated."}
 
 
 def get_current_user_roles():
@@ -35,6 +89,9 @@ def submit_bank_account_for_approval(bank_account_name: str) -> Dict[str, Any]:
         frappe.throw(_("Bank Account Number is required."))
     if not getattr(ba, "branch_code", None):
         frappe.throw(_("Bank IFSC Code is required."))
+    ifsc_check = verify_ifsc_against_public_directory(ba.branch_code, getattr(ba, "bank", None))
+    if not ifsc_check.get("valid"):
+        frappe.throw(_(ifsc_check.get("error") or "Invalid IFSC Code."))
     if not getattr(ba, "bank_proof_attachment", None):
         # Also check File attachments
         attached = frappe.db.get_value("File", {"attached_to_doctype": "Bank Account", "attached_to_name": ba.name}, "file_url")
