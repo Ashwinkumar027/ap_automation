@@ -2542,7 +2542,9 @@ def create_po_vendor_invoice_claim(po_name: str) -> dict:
     claim.purchase_order = po.name
     claim.bill_payment_type = "Final / Regular Bill"
     claim.service_type = getattr(po, "service_type", None) or getattr(po, "scope_of_work", "") or "General Services"
-    claim.tax_type = po.gst_type or "Intra-State (CGST + SGST)"
+    raw_gst = str(getattr(po, "gst_type", "") or "")
+    normalized_tax_type = "Inter-State (IGST)" if ("Inter-State" in raw_gst or "IGST" in raw_gst) else "Intra-State (CGST + SGST)"
+    claim.tax_type = normalized_tax_type
     claim.bank_name = ba.get("bank_name", "")
     claim.bank_account_number = ba.get("bank_account_number", "")
     claim.bank_ifsc_code = ba.get("bank_ifsc_code", "")
@@ -2565,8 +2567,8 @@ def create_po_vendor_invoice_claim(po_name: str) -> dict:
 
     # Copy line items from PO
     rem_adv = unadjusted_adv
-    tax_type = po.gst_type or "Intra-State (CGST + SGST)"
-    is_inter_state = "Inter-State" in tax_type or "IGST" in tax_type
+    tax_type = normalized_tax_type
+    is_inter_state = (tax_type == "Inter-State (IGST)")
 
     if po.items and len(po.items) > 0:
         for po_item in po.items:
