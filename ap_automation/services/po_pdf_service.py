@@ -198,6 +198,7 @@ def render_po_html(doc, on_letterhead: bool = False, top_spacer_mm: int = 0, bot
     vendor_addr = (doc.vendor_registered_address or "").replace("\n", "<br>")
     po_date = format_date(doc.date_of_issue or doc.creation, "dd MMMM, yyyy")
     scope = doc.service_type or "Commercial Services / Procurement"
+    po_validity = getattr(doc, "po_validity", None) or "Until Project Completion"
 
     # Items rows HTML
     items_rows = ""
@@ -561,6 +562,7 @@ def render_po_html(doc, on_letterhead: bool = False, top_spacer_mm: int = 0, bot
                 <td style="width: 42%;">
                     <b>Date:</b> {po_date}<br>
                     <b>PO No:</b> #{doc.name}<br>
+                    <b>PO Validity:</b> {po_validity}<br>
                     <b>Scope of work:</b> {scope}
                 </td>
             </tr>

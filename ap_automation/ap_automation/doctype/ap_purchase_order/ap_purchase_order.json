@@ -62,6 +62,7 @@
   "signatory_designation",
   "col_break_sign",
   "date_of_issue",
+  "po_validity",
   "signatory_signature_hash",
   "sec_terms",
   "terms_and_conditions",
@@ -402,7 +403,7 @@
    "fieldname": "signatory_name",
    "fieldtype": "Select",
    "label": "Signatory Full Name",
-   "options": "Anish Gupta\nDileep Keerthi Kumar"
+   "options": "Anish Gupta\nDileep Keerthi Kumar\nAnshul Gupta"
   },
   {
    "default": "Director / Authorised Officer",
@@ -418,6 +419,13 @@
    "fieldname": "date_of_issue",
    "fieldtype": "Date",
    "label": "Date of Issue of PO"
+  },
+  {
+   "default": "Until Project Completion",
+   "fieldname": "po_validity",
+   "fieldtype": "Select",
+   "label": "PO Validity",
+   "options": "Until Project Completion\n1 Year\n6 Months\n3 Months\nCustom / As Per Agreement"
   },
   {
    "fieldname": "signatory_signature_hash",
