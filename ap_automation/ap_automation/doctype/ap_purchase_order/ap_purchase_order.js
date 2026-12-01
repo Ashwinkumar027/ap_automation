@@ -60,16 +60,14 @@ frappe.ui.form.on('AP Purchase Order', {
                     if (d.signatory_designation) frm.set_value('signatory_designation', d.signatory_designation);
                     if (d.business_head_user) frm.set_value('authorised_signatory', d.business_head_user);
 
-                    // Dynamically build dropdown options from Company record
-                    let opts = [];
-                    if (d.signatory_name) opts.push(d.signatory_name);
+                    // Dynamically build dropdown options from Company record + core directors
+                    let opts = ['Anish Gupta', 'Dileep Keerthi Kumar', 'Anshul Gupta'];
+                    if (d.signatory_name && !opts.includes(d.signatory_name)) opts.unshift(d.signatory_name);
                     if (d.alternate_name && !opts.includes(d.alternate_name)) {
                         opts.push(d.alternate_name);
                     }
-                    if (opts.length > 0) {
-                        frm.set_df_property('signatory_name', 'options', opts.join('\n'));
-                        frm.refresh_field('signatory_name');
-                    }
+                    frm.set_df_property('signatory_name', 'options', opts.join('\n'));
+                    frm.refresh_field('signatory_name');
                 }
                 frm.trigger('calculate_totals');
                 render_entity_letterhead_banner(frm);
@@ -205,19 +203,22 @@ frappe.ui.form.on('AP PO Item', {
 });
 
 function setup_dynamic_signatory_options(frm) {
-    if (!frm.doc.company_entity) return;
+    let default_opts = ['Anish Gupta', 'Dileep Keerthi Kumar', 'Anshul Gupta'];
+    if (!frm.doc.company_entity) {
+        frm.set_df_property('signatory_name', 'options', default_opts.join('\n'));
+        frm.refresh_field('signatory_name');
+        return;
+    }
     frappe.db.get_value('Company', frm.doc.company_entity, ['ap_signatory_name', 'ap_alternate_name'], function(r) {
+        let opts = [...default_opts];
         if (r) {
-            let opts = [];
-            if (r.ap_signatory_name) opts.push(r.ap_signatory_name);
+            if (r.ap_signatory_name && !opts.includes(r.ap_signatory_name)) opts.unshift(r.ap_signatory_name);
             if (r.ap_alternate_name && !opts.includes(r.ap_alternate_name)) {
                 opts.push(r.ap_alternate_name);
             }
-            if (opts.length > 0) {
-                frm.set_df_property('signatory_name', 'options', opts.join('\n'));
-                frm.refresh_field('signatory_name');
-            }
         }
+        frm.set_df_property('signatory_name', 'options', opts.join('\n'));
+        frm.refresh_field('signatory_name');
     });
 }
 
