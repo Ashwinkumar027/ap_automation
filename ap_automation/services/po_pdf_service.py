@@ -340,7 +340,7 @@ def render_po_html(doc, on_letterhead: bool = False, top_spacer_mm: int = 0, bot
         time_str = raw_dt.strftime("%d-%b-%Y %H:%M:%S") if hasattr(raw_dt, "strftime") else str(raw_dt)[:19]
 
         signature_box_html = f"""
-        <div style="border: 1.5px solid #059669; background: #ecfdf5; border-radius: 4px; padding: 4px 6px; margin: 3px 0 2px 0; width: 245px;">
+        <div style="border: 1.5px solid #059669; background: #ecfdf5; border-radius: 4px; padding: 5px 7px; margin: 3px 0 2px 0; width: 265px; max-width: 100%; box-sizing: border-box; word-wrap: break-word; overflow-wrap: break-word;">
             <div style="color: #047857; font-size: 9px; font-weight: 800; margin-bottom: 2px;">
                 ✔ DIGITALLY SIGNED & AUTHORIZED
             </div>
@@ -349,7 +349,7 @@ def render_po_html(doc, on_letterhead: bool = False, top_spacer_mm: int = 0, bot
                 <b>Designation:</b> {final_designation}<br>
                 <b>Entity:</b> {profile['full_name']}<br>
                 <b>Timestamp:</b> {time_str} IST<br>
-                <span style="font-family: monospace; font-size: 7px; color: #047857;"><b>Hash:</b> {hash_code}</span>
+                <span style="font-family: monospace; font-size: 7px; color: #047857; word-break: break-all; display: inline-block;"><b>Hash:</b> {hash_code}</span>
             </div>
         </div>
         """
