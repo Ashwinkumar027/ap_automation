@@ -201,12 +201,17 @@ def render_po_html(doc, on_letterhead: bool = False, top_spacer_mm: int = 0, bot
 
     # Items rows HTML
     items_rows = ""
+    total_discount = 0.0
     for idx, item in enumerate(doc.items or [], 1):
         item_title = item.item_name or "Service Item"
         desc = (item.description or item.hsn_sac_code or "").replace("\n", "<br>")
+        disc = flt(getattr(item, "discount_amount", 0.0))
+        total_discount += disc
+        if disc > 0:
+            desc = f"{desc}<br><span style='font-size: 8px; color: #b45309;'>(Discount: Rs {format_inr(disc)})</span>" if desc else f"<span style='font-size: 8px; color: #b45309;'>Discount: Rs {format_inr(disc)}</span>"
         rate = format_inr(item.rate or item.taxable_amount)
         qty = int(item.qty) if flt(item.qty).is_integer() else item.qty
-        amt = format_inr(item.taxable_amount or (item.rate * item.qty))
+        amt = format_inr(item.taxable_amount or max((flt(item.rate) * flt(item.qty)) - disc, 0.0))
 
         items_rows += f"""
         <tr>
@@ -220,6 +225,43 @@ def render_po_html(doc, on_letterhead: bool = False, top_spacer_mm: int = 0, bot
 
     gst_amt = format_inr(doc.total_gst_amount or (doc.cgst_amount + doc.sgst_amount + doc.igst_amount))
     grand_total = format_inr(doc.grand_total)
+
+    discount_row_html = ""
+    if total_discount > 0:
+        discount_row_html = f"""
+                <tr>
+                    <td colspan="4" style="border: 1px solid #000; padding: 4px 6px; text-align: right; font-weight: 700; color: #b45309;">
+                        Total Discount Applied (Rs)
+                    </td>
+                    <td style="border: 1px solid #000; padding: 4px 6px; text-align: right; font-weight: 700; color: #b45309;">
+                        -{format_inr(total_discount)}
+                    </td>
+                </tr>
+        """
+
+    advance_rows_html = ""
+    adv_amt_val = flt(getattr(doc, "advance_amount", 0.0))
+    if adv_amt_val > 0:
+        adv_pct = getattr(doc, "advance_percentage", "0%") or "0%"
+        bal_amt_val = flt(getattr(doc, "balance_due_on_completion", 0.0)) or max(flt(doc.grand_total) - adv_amt_val, 0.0)
+        advance_rows_html = f"""
+                <tr>
+                    <td colspan="4" style="border: 1px solid #000; padding: 4px 6px; text-align: right; font-weight: 700; color: #1d4ed8;">
+                        Advance Payable ({adv_pct}) (Rs)
+                    </td>
+                    <td style="border: 1px solid #000; padding: 4px 6px; text-align: right; font-weight: 700; color: #1d4ed8;">
+                        {format_inr(adv_amt_val)}
+                    </td>
+                </tr>
+                <tr>
+                    <td colspan="4" style="border: 1px solid #000; padding: 4px 6px; text-align: right; font-weight: 700; color: #047857;">
+                        Balance on Completion (Rs)
+                    </td>
+                    <td style="border: 1px solid #000; padding: 4px 6px; text-align: right; font-weight: 700; color: #047857;">
+                        {format_inr(bal_amt_val)}
+                    </td>
+                </tr>
+        """
 
     # Commercial Terms & Conditions HTML
     custom_terms = getattr(doc, "terms_and_conditions", None) or ""
@@ -376,13 +418,13 @@ def render_po_html(doc, on_letterhead: bool = False, top_spacer_mm: int = 0, bot
     else:
         vendor_acceptance_html = ""
 
-    page_margin = "0mm 12mm 0mm 12mm" if on_letterhead else "5mm 12mm 5mm 12mm"
+    page_margin = f"{top_spacer_mm}mm 12mm {bottom_margin_mm}mm 12mm" if on_letterhead else "5mm 12mm 5mm 12mm"
     body_bg = "background: transparent;" if on_letterhead else ""
     body_font_size = "9.5px" if on_letterhead else "10px"
 
     if on_letterhead:
-        header_block = f'<div style="height: {top_spacer_mm}mm; width: 100%;"></div>'
-        footer_block = f'<div style="height: {bottom_margin_mm}mm; width: 100%;"></div>'
+        header_block = ""
+        footer_block = ""
     else:
         header_block = f"""
         <div class="header-container">
@@ -460,6 +502,17 @@ def render_po_html(doc, on_letterhead: bool = False, top_spacer_mm: int = 0, bot
                 margin-top: 4px;
                 margin-bottom: 6px;
             }}
+            .items-table thead {{
+                display: table-header-group;
+            }}
+            .items-table tr {{
+                page-break-inside: avoid;
+                break-inside: avoid;
+            }}
+            .sign-section {{
+                page-break-inside: avoid;
+                break-inside: avoid;
+            }}
             .items-table th {{
                 border: 1px solid #000;
                 background-color: #f1f5f9;
@@ -526,6 +579,7 @@ def render_po_html(doc, on_letterhead: bool = False, top_spacer_mm: int = 0, bot
             </thead>
             <tbody>
                 {items_rows}
+                {discount_row_html}
                 <tr>
                     <td colspan="4" style="border: 1px solid #000; padding: 4px 6px; text-align: right; font-weight: 700;">
                         GST Amount (Rs)
@@ -542,6 +596,7 @@ def render_po_html(doc, on_letterhead: bool = False, top_spacer_mm: int = 0, bot
                         {grand_total}
                     </td>
                 </tr>
+                {advance_rows_html}
             </tbody>
         </table>
 
@@ -720,10 +775,10 @@ def generate_po_pdf_bytes(doc) -> bytes:
         options = {
             "page-size": "A4",
             "orientation": "Portrait",
-            "margin-top": "0mm",
-            "margin-bottom": "0mm",
-            "margin-left": "0mm",
-            "margin-right": "0mm",
+            "margin-top": f"{top_spacer}mm",
+            "margin-bottom": f"{bot_margin}mm",
+            "margin-left": "12mm",
+            "margin-right": "12mm",
             "encoding": "UTF-8",
             "no-outline": None
         }
