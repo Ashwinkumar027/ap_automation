@@ -2633,6 +2633,7 @@ def create_po_vendor_invoice_claim(po_name: str) -> dict:
     claim.total_prior_payments_adjusted = unadjusted_adv
     claim.status = "Draft"
     claim.flags.ignore_permissions = True
+    claim.flags.ignore_mandatory = True
     claim.save()
 
     return {
