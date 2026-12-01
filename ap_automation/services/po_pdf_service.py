@@ -419,13 +419,13 @@ def render_po_html(doc, on_letterhead: bool = False, top_spacer_mm: int = 0, bot
     else:
         vendor_acceptance_html = ""
 
-    page_margin = f"{top_spacer_mm}mm 12mm {bottom_margin_mm}mm 12mm" if on_letterhead else "5mm 12mm 5mm 12mm"
+    page_margin = "0mm 14mm 0mm 14mm" if on_letterhead else "5mm 12mm 5mm 12mm"
     body_bg = "background: transparent;" if on_letterhead else ""
     body_font_size = "9.5px" if on_letterhead else "10px"
 
     if on_letterhead:
-        header_block = ""
-        footer_block = ""
+        header_block = f'<div style="height: {top_spacer_mm}mm; width: 100%;"></div>'
+        footer_block = f'<div style="height: {bottom_margin_mm}mm; width: 100%;"></div>'
     else:
         header_block = f"""
         <div class="header-container">
@@ -777,10 +777,10 @@ def generate_po_pdf_bytes(doc) -> bytes:
         options = {
             "page-size": "A4",
             "orientation": "Portrait",
-            "margin-top": f"{top_spacer}mm",
-            "margin-bottom": f"{bot_margin}mm",
-            "margin-left": "12mm",
-            "margin-right": "12mm",
+            "margin-top": "0mm",
+            "margin-bottom": "0mm",
+            "margin-left": "14mm",
+            "margin-right": "14mm",
             "encoding": "UTF-8",
             "no-outline": None
         }
