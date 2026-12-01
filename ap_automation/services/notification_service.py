@@ -3535,6 +3535,7 @@ def notify_urgent_payment_releaser(claim_doc):
         )
 
     recipients = []
+    cc_recipients = []
     if matrix_name:
         levels = frappe.get_all(
             "AP Approval Level",
@@ -3544,12 +3545,20 @@ def notify_urgent_payment_releaser(claim_doc):
         )
         for lvl in levels:
             title_l = (lvl.get("level_title") or "").lower()
+            user_email = lvl.get("approver_user")
+            if not user_email:
+                continue
             if "payment release" in title_l or "releaser" in title_l or "2fa" in title_l:
-                if lvl.get("approver_user"):
-                    recipients.append(lvl["approver_user"])
-                    break
+                if user_email not in recipients:
+                    recipients.append(user_email)
+            elif "accounts l1" in title_l or "director" in title_l or "sanction" in title_l:
+                if user_email not in cc_recipients:
+                    cc_recipients.append(user_email)
         if not recipients and levels and levels[0].get("approver_user"):
             recipients.append(levels[0]["approver_user"])
+
+    # Deduplicate: never put someone in CC if they are already in To
+    cc_recipients = [u for u in cc_recipients if u not in recipients]
 
     if not recipients:
         return
@@ -3584,6 +3593,7 @@ def notify_urgent_payment_releaser(claim_doc):
 
     _send_email_and_desk_alert(
         recipients=recipients,
+        cc=cc_recipients,
         subject=subject,
         message_html=html,
         reference_doctype="Vendor Invoice Claim",

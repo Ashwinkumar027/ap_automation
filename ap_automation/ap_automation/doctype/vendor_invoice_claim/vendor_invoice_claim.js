@@ -466,6 +466,19 @@ frappe.ui.form.on("Vendor Invoice Claim", {
         frm.toggle_reqd("urgency_reason", Boolean(frm.doc.is_urgent));
     },
 
+    refresh_urgent_banner: function(frm) {
+        if (frm.wrapper) {
+            $(frm.wrapper).find(".ap-urgent-banner").remove();
+        }
+        if (frm.doc.is_urgent && frm.doc.docstatus === 1 && frm.dashboard) {
+            const reason = frappe.utils.escape_html(frm.doc.urgency_reason || "Marked as Urgent");
+            const banner = `<div class="ap-urgent-banner" style="background:#FEF2F2;border:1px solid #DC2626;border-left:4px solid #DC2626;color:#991B1B;padding:10px 14px;border-radius:6px;margin-bottom:10px;font-size:12px;">
+                <strong>URGENT PAYMENT:</strong> ${reason}
+            </div>`;
+            frm.dashboard.set_headline(banner, "red", true);
+        }
+    },
+
     toggle_route_fields: function(frm) {
         // Hide legacy single-bill input sections so multi-row layout is clean and uncluttered
         frm.toggle_display("sb_bank", false);
