@@ -166,6 +166,12 @@ class VendorInvoiceClaim(APDocument):
                     register_spend_fingerprint(dummy_doc)
         register_spend_fingerprint(self)
         _sync_event_master_if_linked(getattr(self, "event", None))
+        if getattr(self, "is_urgent", 0):
+            try:
+                from ap_automation.services.notification_service import notify_urgent_payment_releaser
+                notify_urgent_payment_releaser(self)
+            except Exception as e:
+                frappe.log_error(f"Urgent payment releaser notification error: {e}", "Urgent Payment Notification")
 
     def on_cancel(self):
         """Releases spend fingerprint lock and re-syncs linked Event Master budget ledger."""
