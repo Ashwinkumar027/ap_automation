@@ -520,7 +520,7 @@ def generate_consolidated_employee_excel_bytes(claim_names: Any, employee_name: 
                     "date": formatdate(doc.posting_date, "dd-mm-yyyy") if doc.posting_date else "",
                     "desc": f"Client Travel: {doc.client_name or ''}",
                     "amount": flt(doc.total_claim_amount or 0.0),
-                    "remarks": doc.remarks or "",
+                    "remarks": getattr(doc, "remarks", None) or getattr(doc, "purpose_or_remarks", None) or "",
                     "company": doc_company
                 })
                 global_sno += 1
@@ -563,7 +563,7 @@ def generate_consolidated_employee_excel_bytes(claim_names: Any, employee_name: 
                     "date": formatdate(doc.posting_date, "dd-mm-yyyy") if doc.posting_date else "",
                     "desc": cat,
                     "amount": flt(doc.total_claim_amount or 0.0),
-                    "remarks": doc.remarks or "",
+                    "remarks": getattr(doc, "remarks", None) or getattr(doc, "purpose_or_remarks", None) or "",
                     "company": doc_company
                 })
                 global_sno += 1
