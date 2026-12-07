@@ -708,6 +708,7 @@
   "width": null
  },
  {
+  "allow_in_quick_entry": 1,
   "default": "Other Team",
   "doctype": "Custom Field",
   "dt": "Supplier",
