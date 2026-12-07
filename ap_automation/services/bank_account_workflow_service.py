@@ -98,7 +98,12 @@ def submit_bank_account_for_approval(bank_account_name: str) -> Dict[str, Any]:
         if not attached:
             frappe.throw(_("Bank proof attachment (cancelled cheque or passbook) is required before submitting for approval."))
 
-    ba.approval_status = "Pending Assistant Admin Manager"
+    vendor_team = "Other Team"
+    if getattr(ba, "party_type", None) == "Supplier" and getattr(ba, "party", None):
+        vendor_team = frappe.db.get_value("Supplier", ba.party, "vendor_for_team") or "Other Team"
+
+    target_status = "Pending Assistant Admin Manager" if vendor_team == "Admin Team" else "Pending Manager Approval"
+    ba.approval_status = target_status
     ba.submitted_by = frappe.session.user
     ba.submitted_on = now_datetime()
     ba.flags.ignore_permissions = True
@@ -107,18 +112,51 @@ def submit_bank_account_for_approval(bank_account_name: str) -> Dict[str, Any]:
     # Timeline comment in simple English (no emoji)
     ba.add_comment(
         "Comment",
-        f"Bank account submitted for approval by {frappe.session.user}. Status transitioned to Pending Assistant Admin Manager."
+        f"Bank account submitted for approval by {frappe.session.user} (Team: {vendor_team}). Status transitioned to {target_status}."
     )
 
     try:
         from ap_automation.services.notification_service import notify_bank_account_stage_transition
-        notify_bank_account_stage_transition(ba.name, "Draft", "Pending Assistant Admin Manager")
+        notify_bank_account_stage_transition(ba.name, "Draft", target_status)
     except Exception as e:
         frappe.log_error(f"Bank account submission notification error: {e}")
 
     return {
         "status": "success",
-        "message": f"Bank Account #{ba.name} submitted for Assistant Admin Manager review.",
+        "message": f"Bank Account #{ba.name} submitted for review ({target_status}).",
+        "approval_status": ba.approval_status
+    }
+
+
+@frappe.whitelist()
+def approve_bank_account_by_manager(bank_account_name: str, comments: Optional[str] = None) -> Dict[str, Any]:
+    """
+    Step 2 (Other Team): Manager approves bank account and forwards to Accounts Verification.
+    """
+    if not bank_account_name or not frappe.db.exists("Bank Account", bank_account_name):
+        frappe.throw(_(f"Bank Account '{bank_account_name}' not found."))
+
+    roles = get_current_user_roles()
+    if not (is_system_manager() or any(r in roles for r in ["Employee", "Department Manager", "AP Director"])):
+        frappe.throw(_("Access Denied: Only Manager or Employee approvers can approve this stage."))
+
+    ba = frappe.get_doc("Bank Account", bank_account_name)
+    if ba.approval_status != "Pending Manager Approval":
+        frappe.throw(_(f"Bank Account must be in 'Pending Manager Approval' status. Current status: '{ba.approval_status}'."))
+
+    ba.approval_status = "Pending Accounts Verification"
+    ba.flags.ignore_permissions = True
+    ba.save()
+
+    note = f" Comments: {comments}" if comments else ""
+    ba.add_comment(
+        "Comment",
+        f"Approved by Manager ({frappe.session.user}) and forwarded to Accounts Verification.{note}"
+    )
+
+    return {
+        "status": "success",
+        "message": "Bank Account approved by Manager and forwarded to Accounts Verification.",
         "approval_status": ba.approval_status
     }
 
