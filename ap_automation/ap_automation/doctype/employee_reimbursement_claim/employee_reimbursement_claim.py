@@ -354,6 +354,21 @@ class EmployeeReimbursementClaim(APDocument):
 
     def validate_salary_bank_account(self):
         """Ensures verified salary bank account exists in HRMS before allowing submission."""
+        if (not getattr(self, "bank_account_number", None) or not getattr(self, "bank_ifsc_code", None)) and getattr(self, "employee", None):
+            emp_bank = frappe.db.get_value(
+                "Employee",
+                self.employee,
+                ["bank_name", "bank_ac_no", "ifsc_code"],
+                as_dict=True,
+            )
+            if emp_bank:
+                if not getattr(self, "bank_name", None) and emp_bank.get("bank_name"):
+                    self.bank_name = emp_bank.get("bank_name")
+                if not getattr(self, "bank_account_number", None) and emp_bank.get("bank_ac_no"):
+                    self.bank_account_number = emp_bank.get("bank_ac_no")
+                if not getattr(self, "bank_ifsc_code", None) and emp_bank.get("ifsc_code"):
+                    self.bank_ifsc_code = emp_bank.get("ifsc_code")
+
         if not getattr(self, "bank_account_number", None) or not getattr(self, "bank_ifsc_code", None):
             raise APValidationError(
                 "Banking Details Missing: Your salary bank account or IFSC code is not configured in HRMS. "
