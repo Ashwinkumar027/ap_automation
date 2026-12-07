@@ -172,6 +172,32 @@ frappe.ui.form.on('Employee Reimbursement Claim', {
     },
 
     refresh: function(frm) {
+        if (!document.getElementById('ap-expense-grid-full-headers-css')) {
+            const style = document.createElement('style');
+            style.id = 'ap-expense-grid-full-headers-css';
+            style.innerHTML = `
+                [data-fieldname="expense_lines"] .form-grid {
+                    overflow-x: auto !important;
+                }
+                [data-fieldname="expense_lines"] .grid-heading-row,
+                [data-fieldname="expense_lines"] .grid-row > .data-row {
+                    min-width: max-content !important;
+                }
+                [data-fieldname="expense_lines"] .grid-heading-row .col:not(.row-check):not(.row-index):not(:last-child),
+                [data-fieldname="expense_lines"] .grid-row > .data-row .col:not(.row-check):not(.row-index):not(:last-child) {
+                    min-width: 145px !important;
+                    flex: 1 0 145px !important;
+                }
+                [data-fieldname="expense_lines"] .grid-heading-row .col .static-area,
+                [data-fieldname="expense_lines"] .grid-heading-row .col {
+                    white-space: normal !important;
+                    overflow: visible !important;
+                    text-overflow: clip !important;
+                    line-height: 1.25 !important;
+                }
+            `;
+            document.head.appendChild(style);
+        }
         if (frm.doc.docstatus === 0) {
             frm.enable_save();
             if (frm.page.btn_primary) {
