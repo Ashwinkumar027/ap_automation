@@ -2336,3 +2336,22 @@ function setup_team_participants_query(frm) {
         frm.fields_dict.participants.grid.get_field('employee_id').get_query = query_obj;
     }
 }
+
+frappe.ui.form.on('Employee Reimbursement Item', {
+    invoice_number: function(frm, cdt, cdn) {
+        const row = locals[cdt][cdn];
+        if (!row || !row.invoice_number) return;
+        frappe.call({
+            method: 'ap_automation.ap_automation.doctype.employee_reimbursement_claim.employee_reimbursement_claim.check_duplicate_invoice_number',
+            args: {
+                invoice_number: row.invoice_number,
+                current_claim: frm.is_new() ? null : frm.doc.name
+            },
+            callback: function(r) {
+                if (r.message && r.message.duplicate) {
+                    frappe.show_alert({ message: __(r.message.message), indicator: 'orange' }, 7);
+                }
+            }
+        });
+    }
+});

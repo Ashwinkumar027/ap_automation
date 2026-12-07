@@ -852,3 +852,24 @@ def get_pre_travel_details(pre_travel_name: str) -> Dict[str, Any]:
             for v in (ptr.planned_client_visits or [])
         ]
     }
+
+
+@frappe.whitelist()
+def check_duplicate_invoice_number(invoice_number: str, current_claim: str = None):
+    """Checks if an invoice number already exists in another non-cancelled Employee Reimbursement Claim."""
+    inv = (invoice_number or "").strip()
+    if not inv:
+        return {"duplicate": False}
+
+    filters = {"invoice_number": inv, "docstatus": ["<", 2]}
+    if current_claim:
+        filters["parent"] = ["!=", current_claim]
+
+    existing = frappe.db.get_value("Employee Reimbursement Item", filters, "parent")
+    if existing:
+        return {
+            "duplicate": True,
+            "existing_claim": existing,
+            "message": f"Invoice Number '{inv}' is already used in Claim #{existing}."
+        }
+    return {"duplicate": False}
