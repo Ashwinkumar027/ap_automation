@@ -706,5 +706,16 @@
   "translatable": 0,
   "unique": 0,
   "width": null
+ },
+ {
+  "default": "Other Team",
+  "doctype": "Custom Field",
+  "dt": "Supplier",
+  "fieldname": "vendor_for_team",
+  "fieldtype": "Select",
+  "insert_after": "supplier_group",
+  "label": "Vendor For Team",
+  "name": "Supplier-vendor_for_team",
+  "options": "Other Team\nAdmin Team"
  }
 ]

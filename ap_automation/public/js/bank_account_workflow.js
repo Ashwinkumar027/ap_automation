@@ -46,6 +46,47 @@ function render_bank_account_approval_actions(frm) {
         }).addClass('btn-primary');
     }
 
+    // 3. Stage 1 (Other Team): Pending Manager Approval
+    if (status === 'Pending Manager Approval') {
+        frm.add_custom_button(__('Approve and Forward to Accounts'), function() {
+            frappe.prompt([
+                { fieldname: 'remarks', fieldtype: 'Small Text', label: __('Manager Remarks'), reqd: 1 }
+            ], function(values) {
+                frappe.call({
+                    method: 'ap_automation.services.bank_account_workflow_service.approve_bank_account_by_manager',
+                    args: { bank_account_name: frm.doc.name, comments: values.remarks },
+                    freeze: true,
+                    freeze_message: __('Forwarding to Accounts Verification...'),
+                    callback: function(r) {
+                        if (!r.exc) {
+                            frappe.show_alert({ message: __('Bank account approved and forwarded to Accounts Verification.'), indicator: 'green' });
+                            frm.reload_doc();
+                        }
+                    }
+                });
+            }, __('Manager Bank Account Approval'), __('Forward to Accounts'));
+        }).addClass('btn-primary');
+
+        frm.add_custom_button(__('Reject Bank Details'), function() {
+            frappe.prompt([
+                { fieldname: 'reason', fieldtype: 'Small Text', label: __('Rejection Reason'), reqd: 1 }
+            ], function(values) {
+                frappe.call({
+                    method: 'ap_automation.services.bank_account_workflow_service.reject_bank_account',
+                    args: { bank_account_name: frm.doc.name, reason: values.reason },
+                    freeze: true,
+                    freeze_message: __('Rejecting Bank Account...'),
+                    callback: function(r) {
+                        if (!r.exc) {
+                            frappe.show_alert({ message: __('Bank account rejected.'), indicator: 'red' });
+                            frm.reload_doc();
+                        }
+                    }
+                });
+            }, __('Reject Bank Details'), __('Reject'));
+        }).addClass('btn-danger');
+    }
+
     // 3. Stage 1: Pending Assistant Admin Manager
     if (status === 'Pending Assistant Admin Manager') {
         frm.add_custom_button(__('Approve and Forward to Admin Manager'), function() {
