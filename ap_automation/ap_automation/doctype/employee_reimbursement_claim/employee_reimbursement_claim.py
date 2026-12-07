@@ -358,7 +358,7 @@ class EmployeeReimbursementClaim(APDocument):
             emp_bank = frappe.db.get_value(
                 "Employee",
                 self.employee,
-                ["bank_name", "bank_ac_no", "ifsc_code"],
+                ["bank_name", "bank_ac_no", "ifsc_code", "custom_ifsc_code"],
                 as_dict=True,
             )
             if emp_bank:
@@ -366,8 +366,9 @@ class EmployeeReimbursementClaim(APDocument):
                     self.bank_name = emp_bank.get("bank_name")
                 if not getattr(self, "bank_account_number", None) and emp_bank.get("bank_ac_no"):
                     self.bank_account_number = emp_bank.get("bank_ac_no")
-                if not getattr(self, "bank_ifsc_code", None) and emp_bank.get("ifsc_code"):
-                    self.bank_ifsc_code = emp_bank.get("ifsc_code")
+                resolved_ifsc = emp_bank.get("ifsc_code") or emp_bank.get("custom_ifsc_code")
+                if not getattr(self, "bank_ifsc_code", None) and resolved_ifsc:
+                    self.bank_ifsc_code = resolved_ifsc
 
         if not getattr(self, "bank_account_number", None) or not getattr(self, "bank_ifsc_code", None):
             raise APValidationError(
