@@ -146,6 +146,17 @@ frappe.ui.form.on('Pre Travel Request', {
             }).addClass('btn-primary');
         }
 
+        // 2. Approved: 1-Click Create Reimbursement Claim
+        if (frm.doc.status === 'Approved' && !frm.doc.linked_claim) {
+            frm.add_custom_button(__('Create Reimbursement Claim'), function() {
+                frappe.new_doc('Employee Reimbursement Claim', {
+                    claim_category: 'Client Visit Travel',
+                    pre_travel_request: frm.doc.name,
+                    employee: frm.doc.employee
+                });
+            }).addClass('btn-primary');
+        }
+
         // 2. Manager Approval & Rejection Actions (STRICTLY for Reporting Manager / System Manager, NEVER claimant)
         if (frm.doc.status === 'Pending Manager Approval') {
             // If claimant employee is viewing, show waiting state and DO NOT show approve/reject buttons
