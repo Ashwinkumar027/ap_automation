@@ -15,7 +15,6 @@ function render_bank_account_approval_actions(frm) {
     // 1. Status Indicator Banner
     let banner_colors = {
         'Draft': 'grey',
-        'Pending Manager Approval': 'orange',
         'Pending Assistant Admin Manager': 'orange',
         'Pending Admin Manager': 'blue',
         'Pending Accounts Verification': 'purple',

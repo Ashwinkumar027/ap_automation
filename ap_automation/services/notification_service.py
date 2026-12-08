@@ -3358,11 +3358,11 @@ def notify_bank_account_stage_transition(ba_name: str, from_stage: str, to_stage
     ba = frappe.get_doc("Bank Account", ba_name)
     supplier_name = ba.party or ba.account_name or "Vendor"
     stage_role_map = {
-        "Pending Assistant Admin Manager": ["Assistant Admin Manager", "Admin L1 Approver", "Admin Manager"],
-        "Pending Admin Manager": ["Admin Manager", "Admin L2 Approver", "AP Director"],
-        "Pending Accounts Verification": ["Accounts L1 Auditor", "Accounts Manager", "Accounts Director"],
+        "Pending Assistant Admin Manager": ["Admin L1 Approver"],
+        "Pending Admin Manager": ["Admin L2 Approver"],
+        "Pending Accounts Verification": ["Accounts L1 Auditor", "Accounts Director"],
     }
-    target_roles = stage_role_map.get(to_stage, ["Accounts L1 Auditor", "Accounts Manager"])
+    target_roles = stage_role_map.get(to_stage, [])
     recipients = [
         em for em in (_resolve_email(u) for u in _get_enabled_role_users(target_roles))
         if em
