@@ -408,6 +408,8 @@ class APPurchaseOrder(Document):
             approver = None
             if policy and policy.get("approval_levels"):
                 approver = policy.approval_levels[0].designated_approver
+            if not approver:
+                approver = getattr(self, "authorised_signatory", None)
             notify_po_stage_transition(self.name, "Draft", self.status, approver_user=approver)
         except Exception as e:
             frappe.log_error(f"Error dispatching PO submission notification: {e}")
