@@ -3562,6 +3562,12 @@ def notify_urgent_payment_releaser(claim_doc):
     # Deduplicate: never put someone in CC if they are already in To
     cc_recipients = [u for u in cc_recipients if u not in recipients]
 
+    # 1.5 Fallback to Authorised Signatory (HOD) if no matrix approver resolved
+    if not recipients and getattr(po, "authorised_signatory", None):
+        sig_email = _resolve_email(po.authorised_signatory)
+        if sig_email:
+            recipients.append(sig_email)
+
     if not recipients:
         return
 
