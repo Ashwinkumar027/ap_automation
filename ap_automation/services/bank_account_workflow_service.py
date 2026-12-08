@@ -102,7 +102,7 @@ def submit_bank_account_for_approval(bank_account_name: str) -> Dict[str, Any]:
     if getattr(ba, "party_type", None) == "Supplier" and getattr(ba, "party", None):
         vendor_team = frappe.db.get_value("Supplier", ba.party, "vendor_for_team") or "Other Team"
 
-    target_status = "Pending Assistant Admin Manager" if vendor_team == "Admin Team" else "Pending Manager Approval"
+    target_status = "Pending Assistant Admin Manager" if vendor_team == "Admin Team" else "Pending Accounts Verification"
     ba.approval_status = target_status
     ba.submitted_by = frappe.session.user
     ba.submitted_on = now_datetime()
@@ -173,7 +173,7 @@ def approve_bank_account_by_assistant_manager(bank_account_name: str, comments: 
         frappe.throw(_(f"Bank Account '{bank_account_name}' not found."))
 
     roles = get_current_user_roles()
-    if not (is_system_manager() or any(r in roles for r in ["Assistant Admin Manager", "Admin L1 Approver", "Admin Manager"])):
+    if not (is_system_manager() or any(r in roles for r in ["Admin L1 Approver"])):
         frappe.throw(_("Access Denied: Only Assistant Admin Manager or Admin Manager can approve this stage."))
 
     ba = frappe.get_doc("Bank Account", bank_account_name)
@@ -216,7 +216,7 @@ def approve_bank_account_by_admin_manager(bank_account_name: str, comments: Opti
         frappe.throw(_(f"Bank Account '{bank_account_name}' not found."))
 
     roles = get_current_user_roles()
-    if not (is_system_manager() or any(r in roles for r in ["Admin Manager", "Admin L2 Approver", "AP Director"])):
+    if not (is_system_manager() or any(r in roles for r in ["Admin L2 Approver"])):
         frappe.throw(_("Access Denied: Only Admin Manager or Director can approve this stage."))
 
     ba = frappe.get_doc("Bank Account", bank_account_name)
@@ -259,7 +259,7 @@ def verify_and_activate_bank_account(bank_account_name: str, comments: Optional[
         frappe.throw(_(f"Bank Account '{bank_account_name}' not found."))
 
     roles = get_current_user_roles()
-    if not (is_system_manager() or any(r in roles for r in ["Accounts User", "Accounts Manager", "Accounts Director", "Accounts L1 Auditor", "Payment Releaser"])):
+    if not (is_system_manager() or any(r in roles for r in ["Accounts L1 Auditor", "Accounts Director"])):
         frappe.throw(_("Access Denied: Only Accounts team members can activate verified bank accounts."))
 
     ba = frappe.get_doc("Bank Account", bank_account_name)
