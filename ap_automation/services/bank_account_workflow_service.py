@@ -107,6 +107,7 @@ def submit_bank_account_for_approval(bank_account_name: str) -> Dict[str, Any]:
     ba.submitted_by = frappe.session.user
     ba.submitted_on = now_datetime()
     ba.flags.ignore_permissions = True
+    ba.flags.from_bank_account_workflow = True
     ba.save()
 
     # Timeline comment in simple English (no emoji)
@@ -146,6 +147,7 @@ def approve_bank_account_by_manager(bank_account_name: str, comments: Optional[s
 
     ba.approval_status = "Pending Accounts Verification"
     ba.flags.ignore_permissions = True
+    ba.flags.from_bank_account_workflow = True
     ba.save()
 
     note = f" Comments: {comments}" if comments else ""
@@ -182,6 +184,7 @@ def approve_bank_account_by_assistant_manager(bank_account_name: str, comments: 
     ba.assistant_admin_manager_approved_by = frappe.session.user
     ba.assistant_admin_manager_approved_on = now_datetime()
     ba.flags.ignore_permissions = True
+    ba.flags.from_bank_account_workflow = True
     ba.save()
 
     note = f" Comments: {comments}" if comments else ""
@@ -224,6 +227,7 @@ def approve_bank_account_by_admin_manager(bank_account_name: str, comments: Opti
     ba.admin_manager_approved_by = frappe.session.user
     ba.admin_manager_approved_on = now_datetime()
     ba.flags.ignore_permissions = True
+    ba.flags.from_bank_account_workflow = True
     ba.save()
 
     note = f" Comments: {comments}" if comments else ""
@@ -267,6 +271,7 @@ def verify_and_activate_bank_account(bank_account_name: str, comments: Optional[
     ba.accounts_verified_by = frappe.session.user
     ba.accounts_verified_on = now_datetime()
     ba.flags.ignore_permissions = True
+    ba.flags.from_bank_account_workflow = True
     ba.save()
 
     note = f" Comments: {comments}" if comments else ""
@@ -321,6 +326,7 @@ def reject_bank_account(bank_account_name: str, reason: str) -> Dict[str, Any]:
     ba.approval_status = "Rejected"
     ba.rejection_reason = reason.strip()
     ba.flags.ignore_permissions = True
+    ba.flags.from_bank_account_workflow = True
     ba.save()
 
     ba.add_comment(
@@ -340,3 +346,12 @@ def reject_bank_account(bank_account_name: str, reason: str) -> Dict[str, Any]:
         "approval_status": ba.approval_status
     }
 
+
+
+def validate_bank_account_status_transition(doc, method=None):
+    """Prevent manual edits to approval_status outside the workflow API."""
+    if doc.is_new():
+        doc.approval_status = "Draft"
+        return
+    if doc.has_value_changed("approval_status") and not doc.flags.get("from_bank_account_workflow"):
+        frappe.throw(_("Vendor Bank Account Approval Status cannot be changed manually. Please use the workflow action buttons."))

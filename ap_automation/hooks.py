@@ -142,6 +142,9 @@ fixtures = [
 doc_events = {
     "Supplier": {
         "validate": "ap_automation.services.vendor_master_service.validate_supplier_deduplication"
+    },
+    "Bank Account": {
+        "before_save": "ap_automation.services.bank_account_workflow_service.validate_bank_account_status_transition"
     }
 }
 

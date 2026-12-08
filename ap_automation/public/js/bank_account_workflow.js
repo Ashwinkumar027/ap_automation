@@ -9,11 +9,13 @@ frappe.ui.form.on('Bank Account', {
 });
 
 function render_bank_account_approval_actions(frm) {
+    frm.set_df_property('approval_status', 'read_only', 1);
     let status = frm.doc.approval_status || 'Draft';
 
     // 1. Status Indicator Banner
     let banner_colors = {
         'Draft': 'grey',
+        'Pending Manager Approval': 'orange',
         'Pending Assistant Admin Manager': 'orange',
         'Pending Admin Manager': 'blue',
         'Pending Accounts Verification': 'purple',
