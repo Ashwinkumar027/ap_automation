@@ -3,6 +3,21 @@
 
 frappe.ui.form.on('AP Purchase Order', {
     onload: function(frm) {
+        if (!document.getElementById('ap-po-full-width-grids')) {
+            $('<style id="ap-po-full-width-grids">')
+                .text(`
+                    [data-doctype="AP Purchase Order"] .form-grid .grid-heading-row .data-row,
+                    [data-doctype="AP Purchase Order"] .form-grid .grid-body .data-row {
+                        display: flex !important;
+                        width: 100% !important;
+                    }
+                    [data-doctype="AP Purchase Order"] .form-grid .data-row .grid-static-col {
+                        flex: 1 1 0 !important;
+                        max-width: none !important;
+                    }
+                `)
+                .appendTo('head');
+        }
         if (frm.is_new() && !frm.doc.spoc_user && frappe.session.user && frappe.session.user !== 'Guest') {
             frm.set_value('spoc_user', frappe.session.user);
         }
