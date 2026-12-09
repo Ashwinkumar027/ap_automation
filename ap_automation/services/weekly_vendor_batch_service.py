@@ -351,11 +351,14 @@ def disburse_weekly_vendor_batch(batch_name: str, payment_reference: str, remark
 
             # Cascade status to individual Vendor Invoice Claim
             if it.invoice_claim and frappe.db.exists("Vendor Invoice Claim", it.invoice_claim):
-                frappe.db.set_value("Vendor Invoice Claim", it.invoice_claim, {
+                claim_updates = {
                     "status": "Paid",
-                    "utr": clean_utr,
                     "workflow_state": "Disbursed via Corporate Bank Transfer"
-                }, update_modified=False)
+                }
+                for col in ("utr_reference", "payment_reference", "utr"):
+                    if frappe.db.has_column("Vendor Invoice Claim", col):
+                        claim_updates[col] = clean_utr
+                frappe.db.set_value("Vendor Invoice Claim", it.invoice_claim, claim_updates, update_modified=False)
 
                 # Record in AP Approval Trail
                 trail_entry = frappe.get_doc({
