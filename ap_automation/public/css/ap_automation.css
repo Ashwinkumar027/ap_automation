@@ -874,22 +874,32 @@ body[data-route^="Form/"] .page-container.ap-no-form-sidebar .form-dashboard {
         overflow-x: auto !important;
         -webkit-overflow-scrolling: touch;
     }
-    /* Ensure custom steppers & waterfall cards wrap cleanly on mobile */
+    /* Ensure custom steppers & waterfall cards wrap cleanly on mobile (both .form-message intro & .form-dashboard-section) */
+    [data-doctype="Vendor Invoice Claim"] .form-message,
     [data-doctype="Vendor Invoice Claim"] .form-dashboard-section,
+    [data-doctype="AP Purchase Order"] .form-message,
     [data-doctype="AP Purchase Order"] .form-dashboard-section {
         overflow-x: hidden !important;
     }
+    [data-doctype="Vendor Invoice Claim"] .form-message div[style*="display: flex"],
+    [data-doctype="Vendor Invoice Claim"] .form-message div[style*="display:flex"],
     [data-doctype="Vendor Invoice Claim"] .form-dashboard-section div[style*="display: flex"],
     [data-doctype="Vendor Invoice Claim"] .form-dashboard-section div[style*="display:flex"],
+    [data-doctype="AP Purchase Order"] .form-message div[style*="display: flex"],
+    [data-doctype="AP Purchase Order"] .form-message div[style*="display:flex"],
     [data-doctype="AP Purchase Order"] .form-dashboard-section div[style*="display: flex"],
     [data-doctype="AP Purchase Order"] .form-dashboard-section div[style*="display:flex"] {
         flex-wrap: wrap !important;
         gap: 8px !important;
     }
+    [data-doctype="Vendor Invoice Claim"] .form-message div[style*="display: grid"],
+    [data-doctype="Vendor Invoice Claim"] .form-message div[style*="display:grid"],
     [data-doctype="Vendor Invoice Claim"] .form-dashboard-section div[style*="display: grid"],
     [data-doctype="Vendor Invoice Claim"] .form-dashboard-section div[style*="display:grid"],
+    [data-doctype="AP Purchase Order"] .form-message div[style*="display: grid"],
+    [data-doctype="AP Purchase Order"] .form-message div[style*="display:grid"],
     [data-doctype="AP Purchase Order"] .form-dashboard-section div[style*="display: grid"],
     [data-doctype="AP Purchase Order"] .form-dashboard-section div[style*="display:grid"] {
-        grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)) !important;
+        grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)) !important;
     }
 }
