@@ -777,8 +777,8 @@ def generate_po_pdf_bytes(doc) -> bytes:
         options = {
             "page-size": "A4",
             "orientation": "Portrait",
-            "margin-top": "0mm",
-            "margin-bottom": "0mm",
+            "margin-top": f"{top_spacer_mm}mm",
+            "margin-bottom": f"{bottom_margin_mm}mm",
             "margin-left": "14mm",
             "margin-right": "14mm",
             "encoding": "UTF-8",
