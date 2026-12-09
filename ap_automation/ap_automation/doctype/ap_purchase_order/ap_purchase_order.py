@@ -177,24 +177,33 @@ class APPurchaseOrder(Document):
         self.ensure_vendor_esign_token()
 
     def fetch_entity_master_data(self):
-        """Populates company entity details and registered address dynamically per entity."""
+        """Populates company entity details dynamically from Offer Letter Print Settings & Company (no hardcoded dummy data)."""
         if not getattr(self, "company_entity", None):
-            self.company_entity = frappe.defaults.get_user_default("Company") or "Aionion Capital Market Services Private Limited"
+            self.company_entity = frappe.defaults.get_user_default("Company") or ""
+        if not self.company_entity:
+            return
 
-        reg = COMPANY_ADDRESS_REGISTRY.get(self.company_entity, {})
-        
+        olps = {}
+        if frappe.db.exists("DocType", "Offer Letter Print Settings") and frappe.db.exists("Offer Letter Print Settings", self.company_entity):
+            olps = frappe.db.get_value(
+                "Offer Letter Print Settings",
+                self.company_entity,
+                ["registered_office_address", "compliance_email", "cin_number", "company_pan"],
+                as_dict=True
+            ) or {}
+
         comp = frappe.db.get_value(
             "Company",
             self.company_entity,
-            ["tax_id", "registration_details", "email", "phone_no"],
+            ["tax_id", "email", "phone_no"],
             as_dict=True
         ) or {}
 
-        self.company_gstin = comp.get("tax_id") or reg.get("gstin") or "27AAACA1234A1Z5"
-        self.company_cin = comp.get("registration_details") or reg.get("cin") or "U74999MH2020PTC123456"
-        self.company_contact_email = comp.get("email") or reg.get("email") or "finance@aionion.com"
-        self.company_contact_phone = comp.get("phone_no") or reg.get("phone") or "+91 22 6900 1000"
-        self.company_registered_address = reg.get("address") or f"{self.company_entity}, Mumbai, Maharashtra"
+        self.company_registered_address = olps.get("registered_office_address") or ""
+        self.company_cin = olps.get("cin_number") or ""
+        self.company_gstin = comp.get("tax_id") or ""
+        self.company_contact_email = olps.get("compliance_email") or comp.get("email") or ""
+        self.company_contact_phone = comp.get("phone_no") or ""
 
     def fetch_vendor_master_data(self):
         """Fetches registered supplier details from ERPNext Supplier master."""
