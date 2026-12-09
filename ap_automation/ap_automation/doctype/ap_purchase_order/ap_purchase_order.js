@@ -24,6 +24,15 @@ frappe.ui.form.on('AP Purchase Order', {
     },
 
     refresh: function(frm) {
+        setTimeout(function() {
+            if (frm.page && frm.page.actions_btn_group && frm.page.actions) {
+                if (frm.page.actions.find('li').length === 0) {
+                    frm.page.actions_btn_group.hide();
+                } else {
+                    frm.page.actions_btn_group.show();
+                }
+            }
+        }, 0);
         if (frm.doc.docstatus === 0) {
             frm.enable_save();
             if (frm.page.btn_primary) {
