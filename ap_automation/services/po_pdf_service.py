@@ -446,6 +446,12 @@ def render_po_html(doc, on_letterhead: bool = False, top_spacer_mm: int = 0, bot
                 size: A4 portrait;
                 margin: {page_margin};
             }}
+            .print-format {{
+                margin-top: {top_spacer_mm}mm;
+                margin-bottom: {bottom_margin_mm}mm;
+                margin-left: 14mm;
+                margin-right: 14mm;
+            }}
             body {{
                 font-family: Arial, Helvetica, sans-serif;
                 color: #000000;
