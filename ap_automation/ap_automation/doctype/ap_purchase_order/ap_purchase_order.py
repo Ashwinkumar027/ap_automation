@@ -188,21 +188,19 @@ class APPurchaseOrder(Document):
             olps = frappe.db.get_value(
                 "Offer Letter Print Settings",
                 self.company_entity,
-                ["registered_office_address", "compliance_email", "cin_number", "company_pan"],
+                ["registered_address", "cin_number"],
                 as_dict=True
             ) or {}
 
-        comp = frappe.db.get_value(
-            "Company",
-            self.company_entity,
-            ["tax_id", "email", "phone_no"],
-            as_dict=True
-        ) or {}
+        comp_fields = ["tax_id", "email", "phone_no"]
+        if frappe.db.has_column("Company", "gstin"):
+            comp_fields.append("gstin")
+        comp = frappe.db.get_value("Company", self.company_entity, comp_fields, as_dict=True) or {}
 
-        self.company_registered_address = olps.get("registered_office_address") or ""
+        self.company_registered_address = olps.get("registered_address") or ""
         self.company_cin = olps.get("cin_number") or ""
-        self.company_gstin = comp.get("tax_id") or ""
-        self.company_contact_email = olps.get("compliance_email") or comp.get("email") or ""
+        self.company_gstin = comp.get("gstin") or comp.get("tax_id") or ""
+        self.company_contact_email = comp.get("email") or ""
         self.company_contact_phone = comp.get("phone_no") or ""
 
     def fetch_vendor_master_data(self):
