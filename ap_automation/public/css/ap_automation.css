@@ -861,7 +861,7 @@ body[data-route^="Form/"] .page-container.ap-no-form-sidebar .form-dashboard {
 }
 
 /* === MOBILE & RESPONSIVE POLISH (AP AUTOMATION) === */
-.page-actions .actions-btn-group:empty,
+.page-actions .actions-btn-group:not(:has(li)),
 .page-actions .custom-actions .btn:empty {
     display: none !important;
 }
