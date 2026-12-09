@@ -1799,7 +1799,7 @@ function render_vendor_invoice_dashboard(frm) {
             <div style="font-size: 12px; font-weight: 700; color: #334155; text-transform: uppercase; margin-bottom: 10px;">
                 Statutory Deductions & Settlement Waterfall
             </div>
-            <div style="display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px;">
+            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px;">
                 <div style="background: #f8fafc; padding: 8px 10px; border-radius: 4px; border: 1px solid #e2e8f0;">
                     <div style="font-size: 10px; color: #64748b; text-transform: uppercase;">Base Amount</div>
                     <div style="font-size: 14px; font-weight: 700; color: #1e293b; margin-top: 2px;">${formatINR(base)}</div>
