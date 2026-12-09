@@ -22,10 +22,10 @@ COMPANY_LETTERHEAD_SPECS = [
     (["insurance"], "aionion_insurance_letterhead.pdf", 52, 24),
     (["ifsc", "global capital"], "aionion_global_letterhead.pdf", 49, 28),
     (["investment managers", "investment"], "aionion_investment_letterhead.pdf", 49, 30),
-    (["capital market", "acm"], "acm_letterhead.pdf", 50, 30),
+    (["capital market", "acm"], "acm_letterhead.pdf", 56, 30),
     (["anshul", "aag"], "aag_letterhead.pdf", 48, 28),
     (["quanticus"], "quanticus_letterhead.pdf", 49, 28),
-    (["businesses and management", "businesses", "business"], "acm_letterhead.pdf", 50, 30),
+    (["businesses and management", "businesses", "business"], "acm_letterhead.pdf", 56, 30),
 ]
 
 
