@@ -3551,7 +3551,7 @@ def notify_urgent_payment_releaser(claim_doc):
             if "payment release" in title_l or "releaser" in title_l or "2fa" in title_l:
                 if user_email not in recipients:
                     recipients.append(user_email)
-            elif "accounts l1" in title_l or "director" in title_l or "sanction" in title_l:
+            elif "accounts l1" in title_l or "accounts l2" in title_l or "director" in title_l or "sanction" in title_l:
                 if user_email not in cc_recipients:
                     cc_recipients.append(user_email)
         if not recipients and levels:
