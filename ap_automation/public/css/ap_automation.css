@@ -859,3 +859,37 @@ body[data-route^="Form/"] .page-container.ap-no-form-sidebar .std-form-layout .f
 body[data-route^="Form/"] .page-container.ap-no-form-sidebar .form-dashboard {
     max-width: 100% !important;
 }
+
+/* === MOBILE & RESPONSIVE POLISH (AP AUTOMATION) === */
+.page-actions .actions-btn-group:empty,
+.page-actions .custom-actions .btn:empty {
+    display: none !important;
+}
+
+@media (max-width: 768px) {
+    .page-actions .actions-btn-group {
+        max-width: fit-content;
+    }
+    .form-grid {
+        overflow-x: auto !important;
+        -webkit-overflow-scrolling: touch;
+    }
+    /* Ensure custom steppers & waterfall cards wrap cleanly on mobile */
+    [data-doctype="Vendor Invoice Claim"] .form-dashboard-section,
+    [data-doctype="AP Purchase Order"] .form-dashboard-section {
+        overflow-x: hidden !important;
+    }
+    [data-doctype="Vendor Invoice Claim"] .form-dashboard-section div[style*="display: flex"],
+    [data-doctype="Vendor Invoice Claim"] .form-dashboard-section div[style*="display:flex"],
+    [data-doctype="AP Purchase Order"] .form-dashboard-section div[style*="display: flex"],
+    [data-doctype="AP Purchase Order"] .form-dashboard-section div[style*="display:flex"] {
+        flex-wrap: wrap !important;
+        gap: 8px !important;
+    }
+    [data-doctype="Vendor Invoice Claim"] .form-dashboard-section div[style*="display: grid"],
+    [data-doctype="Vendor Invoice Claim"] .form-dashboard-section div[style*="display:grid"],
+    [data-doctype="AP Purchase Order"] .form-dashboard-section div[style*="display: grid"],
+    [data-doctype="AP Purchase Order"] .form-dashboard-section div[style*="display:grid"] {
+        grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)) !important;
+    }
+}
