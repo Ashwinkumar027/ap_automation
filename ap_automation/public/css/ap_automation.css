@@ -867,7 +867,9 @@ body[data-route^="Form/"] .page-container.ap-no-form-sidebar .form-dashboard {
 }
 
 @media (max-width: 768px) {
-    .page-actions .actions-btn-group {
+    .page-actions .actions-btn-group,
+    .page-actions .custom-actions .btn:not(:has(svg)),
+    .page-actions .standard-actions .btn-secondary:not(:has(svg)) {
         display: none !important;
     }
     .form-grid {
