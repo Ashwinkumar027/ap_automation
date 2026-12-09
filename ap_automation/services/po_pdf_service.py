@@ -771,6 +771,17 @@ def generate_po_pdf_bytes(doc) -> bytes:
     """
     entity_name = getattr(doc, "company_entity", None)
     letterhead_path, top_spacer, bot_margin = get_company_letterhead_spec(entity_name)
+    if entity_name and frappe.db.exists("DocType", "Offer Letter Print Settings") and frappe.db.exists("Offer Letter Print Settings", entity_name):
+        olps_margins = frappe.db.get_value(
+            "Offer Letter Print Settings",
+            entity_name,
+            ["po_pdf_top_margin_mm", "po_pdf_bottom_margin_mm"],
+            as_dict=True
+        ) or {}
+        if (olps_margins.get("po_pdf_top_margin_mm") or 0) > 0:
+            top_spacer = int(olps_margins.get("po_pdf_top_margin_mm"))
+        if (olps_margins.get("po_pdf_bottom_margin_mm") or 0) > 0:
+            bot_margin = int(olps_margins.get("po_pdf_bottom_margin_mm"))
 
     if letterhead_path and os.path.exists(letterhead_path):
         html = render_po_html(doc, on_letterhead=True, top_spacer_mm=top_spacer, bottom_margin_mm=bot_margin)
