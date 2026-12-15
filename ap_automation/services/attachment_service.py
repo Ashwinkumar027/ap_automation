@@ -465,6 +465,14 @@ def view_receipt_file(file_url: str, doctype: Optional[str] = None, docname: Opt
     frappe.response["content_type"] = content_type
 
 
+
+def _short_zip_token(val: str, default: str = "File", max_len: int = 18) -> str:
+    cleaned = "".join(c for c in str(val or "") if c.isalnum() or c in ("-", "_")).strip(" _-")
+    if not cleaned:
+        cleaned = default
+    return cleaned[:max_len]
+
+
 @frappe.whitelist()
 def download_all_claim_attachments_zip(doctype: str, docname: str) -> None:
     """
@@ -483,13 +491,13 @@ def download_all_claim_attachments_zip(doctype: str, docname: str) -> None:
             norm_path = _resolve_physical_file_path(att["file_url"])
             if norm_path:
                 ext = att["extension"] or ".png"
-                clean_merchant = "".join(c for c in (att["merchant"] or "Expense") if c.isalnum() or c in (" ", "-", "_")).strip()
-                clean_cat = "".join(c for c in (att["category"] or "Receipt") if c.isalnum() or c in (" ", "-", "_")).strip()
+                short_merchant = _short_zip_token(att.get("merchant"), "Bill", 18)
+                short_cat = _short_zip_token(att.get("category"), "Doc", 12)
 
-                if att["row_idx"]:
-                    archive_name = f"Row-{att['row_idx']}_{clean_cat}_{clean_merchant}_{int(att['amount'])}INR{ext}"
+                if att.get("row_idx"):
+                    archive_name = f"R{att['row_idx']}_{short_merchant}_{int(att.get('amount') or 0)}INR_{idx}{ext}"
                 else:
-                    archive_name = f"{clean_cat}_{clean_merchant}_{idx}{ext}"
+                    archive_name = f"{short_cat}_{short_merchant}_{idx}{ext}"
 
                 zip_file.write(norm_path, arcname=archive_name)
 
@@ -499,8 +507,8 @@ def download_all_claim_attachments_zip(doctype: str, docname: str) -> None:
     if not zip_bytes:
         frappe.throw(_("Could not read physical receipt files from disk."))
 
-    clean_docname = docname.replace("/", "-")
-    download_filename = f"{doctype}_{clean_docname}_All_Receipts.zip"
+    clean_docname = docname.replace("/", "-")[:40]
+    download_filename = f"{clean_docname}_Receipts.zip"
 
     frappe.response["filename"] = download_filename
     frappe.response["filecontent"] = zip_bytes
@@ -691,10 +699,8 @@ def download_multiple_claims_receipts_zip(claim_names=None, label="Employee_Rece
                 norm_path = _resolve_physical_file_path(raw_url)
                 if norm_path:
                     ext = att.get("extension") or ".png"
-                    clean_merchant = "".join(c for c in (att.get("merchant") or "Expense") if c.isalnum() or c in (" ", "-", "_")).strip()
-                    clean_cat = "".join(c for c in (att.get("category") or "Receipt") if c.isalnum() or c in (" ", "-", "_")).strip()
-
-                    archive_name = f"{clean_v}/{clean_cat}_{clean_merchant}_{idx}{ext}"
+                    short_merchant = _short_zip_token(att.get("merchant"), "Bill", 18)
+                    archive_name = f"{clean_v[:30]}/R{idx}_{short_merchant}{ext}"
                     zip_file.write(norm_path, arcname=archive_name)
                     total_files_added += 1
 
@@ -703,7 +709,7 @@ def download_multiple_claims_receipts_zip(claim_names=None, label="Employee_Rece
             zip_file.writestr("NO_RECEIPTS_ATTACHED.txt", notice)
 
     zip_buffer.seek(0)
-    clean_label = "".join(c for c in str(label) if c.isalnum() or c in (" ", "-", "_")).strip() or "Employee_Receipts"
+    clean_label = _short_zip_token(label, "Receipts", 30)
     download_filename = f"{clean_label}_Receipts.zip"
 
     frappe.response["filename"] = download_filename
@@ -784,14 +790,13 @@ def download_event_all_attachments_zip(event_name: str) -> None:
             if not norm_path:
                 continue
             ext = att.get("extension") or ".png"
-            folder = att.get("event_folder") or "Proofs"
-            doc_folder = str(att.get("claim_name") or "Doc").replace("/", "-")
-            clean_merchant = "".join(c for c in (att.get("merchant") or "Expense") if c.isalnum() or c in (" ", "-", "_")).strip() or "Expense"
-            clean_cat = "".join(c for c in (att.get("category") or "Proof") if c.isalnum() or c in (" ", "-", "_")).strip() or "Proof"
-            row_tag = f"Row-{att['row_idx']}_" if att.get("row_idx") else ""
-            candidate_path = f"{folder}/{doc_folder}/{row_tag}{clean_cat}_{clean_merchant}_{idx}{ext}"
+            folder = _short_zip_token(att.get("event_folder"), "Proofs", 15)
+            doc_folder = str(att.get("claim_name") or "Doc").replace("/", "-")[:25]
+            short_merchant = _short_zip_token(att.get("merchant"), "Bill", 18)
+            row_tag = f"R{att['row_idx']}_" if att.get("row_idx") else ""
+            candidate_path = f"{folder}/{doc_folder}/{row_tag}{short_merchant}_{idx}{ext}"
             while candidate_path in seen_paths:
-                candidate_path = f"{folder}/{doc_folder}/{row_tag}{clean_cat}_{clean_merchant}_{idx}_{len(seen_paths)}{ext}"
+                candidate_path = f"{folder}/{doc_folder}/{row_tag}{short_merchant}_{idx}_{len(seen_paths)}{ext}"
             seen_paths.add(candidate_path)
             zip_file.write(norm_path, arcname=candidate_path)
             files_added += 1
@@ -800,8 +805,8 @@ def download_event_all_attachments_zip(event_name: str) -> None:
         frappe.throw(_("Could not read physical receipt files from disk for this Event."))
 
     zip_buffer.seek(0)
-    clean_event = str(event_name).replace("/", "-")
-    frappe.response["filename"] = f"Event_{clean_event}_All_Proofs.zip"
+    clean_event = str(event_name).replace("/", "-")[:35]
+    frappe.response["filename"] = f"{clean_event}_Proofs.zip"
     frappe.response["filecontent"] = zip_buffer.getvalue()
     frappe.response["type"] = "download"
 
