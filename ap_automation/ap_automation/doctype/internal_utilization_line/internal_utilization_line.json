@@ -1,0 +1,75 @@
+{
+ "actions": [],
+ "creation": "2026-12-10 12:05:00.000000",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "allocated_to_employee",
+  "employee_name",
+  "location_or_desk",
+  "qty_given",
+  "utilization_date",
+  "license_expiry",
+  "remarks"
+ ],
+ "fields": [
+  {
+   "fieldname": "allocated_to_employee",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Employee",
+   "options": "Employee",
+   "ignore_user_permissions": 1
+  },
+  {
+   "fetch_from": "allocated_to_employee.employee_name",
+   "fieldname": "employee_name",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Employee Name",
+   "read_only": 1
+  },
+  {
+   "fieldname": "location_or_desk",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Location / Desk"
+  },
+  {
+   "depends_on": "eval:parent.utilization_type=='Physical Item / Asset'",
+   "fieldname": "qty_given",
+   "fieldtype": "Float",
+   "in_list_view": 1,
+   "label": "Qty Given"
+  },
+  {
+   "default": "Today",
+   "fieldname": "utilization_date",
+   "fieldtype": "Date",
+   "in_list_view": 1,
+   "label": "Date"
+  },
+  {
+   "depends_on": "eval:parent.utilization_type=='Software / License'",
+   "fieldname": "license_expiry",
+   "fieldtype": "Date",
+   "label": "License Expiry"
+  },
+  {
+   "fieldname": "remarks",
+   "fieldtype": "Small Text",
+   "in_list_view": 1,
+   "label": "Remarks"
+  }
+ ],
+ "istable": 1,
+ "modified": "2026-12-10 12:05:00.000000",
+ "modified_by": "Administrator",
+ "module": "AP Automation",
+ "name": "Internal Utilization Line",
+ "owner": "Administrator",
+ "permissions": [],
+ "sort_field": "modified",
+ "sort_order": "DESC"
+}

@@ -70,9 +70,8 @@ def generate_reimbursement_excel_bytes(voucher_name: str):
     thin_border = Border(left=thin_border_side, right=thin_border_side, top=thin_border_side, bottom=thin_border_side)
     thick_bottom = Border(bottom=Side(border_style="medium", color="475569"), left=thin_border_side, right=thin_border_side, top=thin_border_side)
 
-    max_col = 6
-    if category == "Dinner Allowance":
-        max_col = 7
+    is_company_line_cat = category in ("General Expense", "Branch Expense & Maintenance")
+    max_col = 7 if (category == "Dinner Allowance" or is_company_line_cat) else 6
 
     # 1. Company Name & Title
     ws.merge_cells(start_row=1, start_column=1, end_row=1, end_column=max_col)
@@ -256,8 +255,12 @@ def generate_reimbursement_excel_bytes(voucher_name: str):
             ws.cell(row=curr_row, column=c).fill = fill_section
 
     else:
-        # General Expense, Team Lunch, Training, etc.
-        headers = ["S.No", "Expense Date", "Expense Type / Purpose", "Description", "Amount (INR)", "Payment Mode / Remarks"]
+        # General Expense, Branch Expense, Team Lunch, Training, etc.
+        if is_company_line_cat:
+            headers = ["S.No", "Expense Date", "Company", "Expense Type / Purpose", "Description", "Amount (INR)", "Payment Mode / Remarks"]
+        else:
+            headers = ["S.No", "Expense Date", "Expense Type / Purpose", "Description", "Amount (INR)", "Payment Mode / Remarks"]
+        col_count = len(headers)
         ws.row_dimensions[curr_row].height = 24
         for col_idx, h in enumerate(headers, 1):
             cell = ws.cell(row=curr_row, column=col_idx, value=h)
@@ -269,45 +272,124 @@ def generate_reimbursement_excel_bytes(voucher_name: str):
         curr_row += 1
         start_data_row = curr_row
         lines = doc.get("expense_lines") or []
+        by_company = OrderedDict()
         for idx, line in enumerate(lines, 1):
             ws.row_dimensions[curr_row].height = 20
             ws.cell(row=curr_row, column=1, value=idx).alignment = align_center
             ws.cell(row=curr_row, column=2, value=formatdate(line.expense_date, "dd-mm-yyyy") if line.expense_date else "").alignment = align_center
-            ws.cell(row=curr_row, column=3, value=line.expense_type or category).alignment = align_left
-            ws.cell(row=curr_row, column=4, value=line.description or "").alignment = align_left
-            
-            c5 = ws.cell(row=curr_row, column=5, value=flt(line.amount or 0.0))
-            c5.alignment = align_right
-            c5.number_format = '₹ #,##0.00'
+            if is_company_line_cat:
+                row_comp = getattr(line, "company", None) or company_name
+                ws.cell(row=curr_row, column=3, value=row_comp).alignment = align_left
+                ws.cell(row=curr_row, column=4, value=getattr(line, "branch_expense_category", None) or line.expense_type or getattr(line, "expense_head", None) or category).alignment = align_left
+                ws.cell(row=curr_row, column=5, value=line.description or "").alignment = align_left
+                c6 = ws.cell(row=curr_row, column=6, value=flt(line.amount or 0.0))
+                c6.alignment = align_right
+                c6.number_format = '₹ #,##0.00'
+                ws.cell(row=curr_row, column=7, value=line.payment_mode_used or "").alignment = align_left
 
-            ws.cell(row=curr_row, column=6, value=line.payment_mode_used or "").alignment = align_left
+                if row_comp not in by_company:
+                    by_company[row_comp] = {"count": 0, "spend": 0.0, "payable": 0.0}
+                by_company[row_comp]["count"] += 1
+                by_company[row_comp]["spend"] += flt(line.amount or 0.0)
+                if not getattr(line, "is_disputed", 0):
+                    by_company[row_comp]["payable"] += flt(line.amount or 0.0)
+            else:
+                ws.cell(row=curr_row, column=3, value=line.expense_type or category).alignment = align_left
+                ws.cell(row=curr_row, column=4, value=line.description or "").alignment = align_left
+                c5 = ws.cell(row=curr_row, column=5, value=flt(line.amount or 0.0))
+                c5.alignment = align_right
+                c5.number_format = '₹ #,##0.00'
+                ws.cell(row=curr_row, column=6, value=line.payment_mode_used or "").alignment = align_left
 
-            for c in range(1, 7):
+            for c in range(1, col_count + 1):
                 ws.cell(row=curr_row, column=c).border = thin_border
                 ws.cell(row=curr_row, column=c).font = font_regular
             curr_row += 1
 
         end_data_row = curr_row - 1
         if not lines:
-            ws.merge_cells(start_row=curr_row, start_column=1, end_row=curr_row, end_column=6)
+            ws.merge_cells(start_row=curr_row, start_column=1, end_row=curr_row, end_column=col_count)
             ws.cell(row=curr_row, column=1, value="No individual line items recorded").alignment = align_center
-            for c in range(1, 7):
+            for c in range(1, col_count + 1):
                 ws.cell(row=curr_row, column=c).border = thin_border
             curr_row += 1
             end_data_row = curr_row - 1
 
-        ws.merge_cells(start_row=curr_row, start_column=1, end_row=curr_row, end_column=4)
+        amt_col = 6 if is_company_line_cat else 5
+        amt_letter = get_column_letter(amt_col)
+        ws.merge_cells(start_row=curr_row, start_column=1, end_row=curr_row, end_column=amt_col - 1)
         tot_label = ws.cell(row=curr_row, column=1, value="GRAND TOTAL")
         tot_label.font = font_header_bold
         tot_label.alignment = align_center
-        tot_amt = ws.cell(row=curr_row, column=5, value=f"=SUM(E{start_data_row}:E{end_data_row})" if lines else flt(doc.total_claim_amount or 0.0))
+        tot_amt = ws.cell(row=curr_row, column=amt_col, value=f"=SUM({amt_letter}{start_data_row}:{amt_letter}{end_data_row})" if lines else flt(doc.total_claim_amount or 0.0))
         tot_amt.font = font_header_bold
         tot_amt.alignment = align_right
         tot_amt.number_format = '₹ #,##0.00'
 
-        for c in range(1, 7):
+        for c in range(1, col_count + 1):
             ws.cell(row=curr_row, column=c).border = thick_bottom
             ws.cell(row=curr_row, column=c).fill = fill_section
+
+        if is_company_line_cat and by_company:
+            curr_row += 2
+            ws.merge_cells(start_row=curr_row, start_column=1, end_row=curr_row, end_column=5)
+            sec_hdr = ws.cell(row=curr_row, column=1, value="COMPANY-WISE SPEND BREAKDOWN")
+            sec_hdr.font = font_header_bold
+            sec_hdr.fill = fill_section
+            sec_hdr.alignment = align_left
+            for c in range(1, 6):
+                ws.cell(row=curr_row, column=c).border = thin_border
+                ws.cell(row=curr_row, column=c).fill = fill_section
+            curr_row += 1
+
+            sum_headers = ["Company", "Bills Count", "Total Spend (INR)", "Net Payable (INR)"]
+            ws.merge_cells(start_row=curr_row, start_column=1, end_row=curr_row, end_column=2)
+            ws.cell(row=curr_row, column=1, value=sum_headers[0]).font = font_header_bold
+            ws.cell(row=curr_row, column=1).fill = fill_header
+            ws.cell(row=curr_row, column=1).alignment = align_left
+            for idx_s, sh in enumerate(sum_headers[1:], start=3):
+                sc = ws.cell(row=curr_row, column=idx_s, value=sh)
+                sc.font = font_header_bold
+                sc.fill = fill_header
+                sc.alignment = align_center if idx_s == 3 else align_right
+            for c in range(1, 6):
+                ws.cell(row=curr_row, column=c).border = thin_border
+            curr_row += 1
+
+            ov_count = 0
+            ov_spend = 0.0
+            ov_payable = 0.0
+            for comp_key, comp_vals in by_company.items():
+                ws.merge_cells(start_row=curr_row, start_column=1, end_row=curr_row, end_column=2)
+                ws.cell(row=curr_row, column=1, value=comp_key).alignment = align_left
+                ws.cell(row=curr_row, column=3, value=comp_vals["count"]).alignment = align_center
+                c_sp = ws.cell(row=curr_row, column=4, value=flt(comp_vals["spend"]))
+                c_sp.alignment = align_right
+                c_sp.number_format = '₹ #,##0.00'
+                c_np = ws.cell(row=curr_row, column=5, value=flt(comp_vals["payable"]))
+                c_np.alignment = align_right
+                c_np.number_format = '₹ #,##0.00'
+                for c in range(1, 6):
+                    ws.cell(row=curr_row, column=c).border = thin_border
+                    ws.cell(row=curr_row, column=c).font = font_regular
+                ov_count += comp_vals["count"]
+                ov_spend += comp_vals["spend"]
+                ov_payable += comp_vals["payable"]
+                curr_row += 1
+
+            ws.merge_cells(start_row=curr_row, start_column=1, end_row=curr_row, end_column=2)
+            ws.cell(row=curr_row, column=1, value="OVERALL TOTAL").alignment = align_left
+            ws.cell(row=curr_row, column=3, value=ov_count).alignment = align_center
+            c_osp = ws.cell(row=curr_row, column=4, value=flt(ov_spend))
+            c_osp.alignment = align_right
+            c_osp.number_format = '₹ #,##0.00'
+            c_onp = ws.cell(row=curr_row, column=5, value=flt(ov_payable))
+            c_onp.alignment = align_right
+            c_onp.number_format = '₹ #,##0.00'
+            for c in range(1, 6):
+                ws.cell(row=curr_row, column=c).border = thick_bottom
+                ws.cell(row=curr_row, column=c).fill = fill_section
+                ws.cell(row=curr_row, column=c).font = font_header_bold
 
     curr_row += 2
 

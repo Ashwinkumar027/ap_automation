@@ -1,0 +1,170 @@
+{
+ "actions": [],
+ "autoname": "format:{company_abbr}-Utilization-{MM}-{YY}-{###}",
+ "creation": "2026-12-10 12:05:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "company",
+  "company_abbr",
+  "department",
+  "utilization_type",
+  "column_break_1",
+  "source_type",
+  "purchase_order",
+  "vendor_invoice_claim",
+  "vendor",
+  "section_break_item",
+  "item_or_service_name",
+  "total_amount",
+  "total_qty",
+  "total_allocated_qty",
+  "remaining_qty",
+  "section_break_lines",
+  "allocations"
+ ],
+ "fields": [
+  {
+   "fieldname": "company",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Company",
+   "options": "Company",
+   "reqd": 1,
+   "ignore_user_permissions": 1
+  },
+  {
+   "fetch_from": "company.abbr",
+   "fieldname": "company_abbr",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "label": "Company Abbr",
+   "read_only": 1
+  },
+  {
+   "fieldname": "department",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Department / Team",
+   "options": "Department",
+   "reqd": 1
+  },
+  {
+   "fieldname": "utilization_type",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "label": "Utilization Type",
+   "options": "Physical Item / Asset\nFacility / Maintenance Service\nHotel / Travel / Event\nSoftware / License",
+   "reqd": 1
+  },
+  {
+   "fieldname": "column_break_1",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "AP Purchase Order",
+   "fieldname": "source_type",
+   "fieldtype": "Select",
+   "label": "Source Type",
+   "options": "AP Purchase Order\nVendor Invoice Claim\nDirect / Other"
+  },
+  {
+   "depends_on": "eval:doc.source_type=='AP Purchase Order'",
+   "fieldname": "purchase_order",
+   "fieldtype": "Link",
+   "label": "AP Purchase Order",
+   "options": "AP Purchase Order"
+  },
+  {
+   "depends_on": "eval:doc.source_type=='Vendor Invoice Claim'",
+   "fieldname": "vendor_invoice_claim",
+   "fieldtype": "Link",
+   "label": "Vendor Invoice Claim",
+   "options": "Vendor Invoice Claim"
+  },
+  {
+   "fieldname": "vendor",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Vendor",
+   "options": "Supplier"
+  },
+  {
+   "fieldname": "section_break_item",
+   "fieldtype": "Section Break",
+   "label": "Item / Service & Quantity Summary"
+  },
+  {
+   "fieldname": "item_or_service_name",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Item / Service Name",
+   "reqd": 1
+  },
+  {
+   "fieldname": "total_amount",
+   "fieldtype": "Currency",
+   "label": "Total Spend Amount"
+  },
+  {
+   "depends_on": "eval:doc.utilization_type=='Physical Item / Asset'",
+   "fieldname": "total_qty",
+   "fieldtype": "Float",
+   "label": "Total Qty"
+  },
+  {
+   "depends_on": "eval:doc.utilization_type=='Physical Item / Asset'",
+   "fieldname": "total_allocated_qty",
+   "fieldtype": "Float",
+   "label": "Total Allocated Qty",
+   "read_only": 1
+  },
+  {
+   "depends_on": "eval:doc.utilization_type=='Physical Item / Asset'",
+   "fieldname": "remaining_qty",
+   "fieldtype": "Float",
+   "label": "Remaining / In-Stock Qty",
+   "read_only": 1
+  },
+  {
+   "fieldname": "section_break_lines",
+   "fieldtype": "Section Break",
+   "label": "Internal Distribution / Utilization Lines"
+  },
+  {
+   "fieldname": "allocations",
+   "fieldtype": "Table",
+   "label": "Allocations",
+   "options": "Internal Utilization Line"
+  }
+ ],
+ "modified": "2026-12-10 12:05:00.000000",
+ "modified_by": "Administrator",
+ "module": "AP Automation",
+ "name": "Internal Spend Utilization",
+ "naming_rule": "Expression",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "create": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Employee",
+   "write": 1
+  }
+ ],
+ "sort_field": "modified",
+ "sort_order": "DESC"
+}

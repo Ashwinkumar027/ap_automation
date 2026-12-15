@@ -1,0 +1,19 @@
+{
+ "add_total_row": 1,
+ "creation": "2026-12-10 12:05:00.000000",
+ "doctype": "Report",
+ "is_standard": "Yes",
+ "module": "AP Automation",
+ "name": "Team Spend and Utilization 360",
+ "ref_doctype": "Internal Spend Utilization",
+ "report_name": "Team Spend and Utilization 360",
+ "report_type": "Script Report",
+ "roles": [
+  {
+   "role": "System Manager"
+  },
+  {
+   "role": "Employee"
+  }
+ ]
+}

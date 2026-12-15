@@ -86,7 +86,8 @@
    "label": "Company",
    "options": "Company",
    "reqd": 0,
-   "hidden": 1
+   "hidden": 1,
+   "ignore_user_permissions": 1
   },
   {
    "columns": 2,
