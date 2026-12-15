@@ -1242,7 +1242,7 @@ def download_multiple_claims_excel_zip(claim_names: Any = None, employee_name: O
 
     zip_buffer.seek(0)
     clean_emp = "".join(c for c in (employee_name or "Employee") if c.isalnum() or c in (" ", "-", "_")).strip() or "Employee"
-    frappe.response["filename"] = f"{clean_emp}_Individual_Vouchers_Excel.zip"
+    frappe.response["filename"] = f"{clean_emp[:28]}_Vouchers.zip"
     frappe.response["filecontent"] = zip_buffer.getvalue()
     frappe.response["type"] = "download"
 
