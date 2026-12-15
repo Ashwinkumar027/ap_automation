@@ -70,6 +70,8 @@
   "advance_amount",
   "cb_net",
   "net_payable_amount",
+  "sb_company_wise_summary",
+  "company_wise_summary_html",
   "sb_audit",
   "admin_l1_approver",
   "admin_l2_approver",
@@ -157,7 +159,8 @@
    "label": "HRMS Legal Entity",
    "options": "Company",
    "read_only": 1,
-   "reqd": 1
+   "reqd": 1,
+   "ignore_user_permissions": 1
   },
   {
    "fetch_from": "employee.department",
@@ -515,6 +518,16 @@
    "in_list_view": 1,
    "label": "Net Payable to Employee (INR)",
    "read_only": 1
+  },
+  {
+   "fieldname": "sb_company_wise_summary",
+   "fieldtype": "Section Break",
+   "label": ""
+  },
+  {
+   "fieldname": "company_wise_summary_html",
+   "fieldtype": "HTML",
+   "label": "Company-Wise Spend Breakdown"
   },
   {
    "collapsible": 1,

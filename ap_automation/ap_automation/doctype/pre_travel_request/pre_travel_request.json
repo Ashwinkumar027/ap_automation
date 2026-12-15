@@ -62,7 +62,8 @@
    "label": "Company",
    "options": "Company",
    "read_only": 1,
-   "reqd": 1
+   "reqd": 1,
+   "ignore_user_permissions": 1
   },
   {
    "fieldname": "department",

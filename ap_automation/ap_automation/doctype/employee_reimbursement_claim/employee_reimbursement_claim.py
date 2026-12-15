@@ -462,9 +462,12 @@ class EmployeeReimbursementClaim(APDocument):
                 return
             raise APValidationError("Expense Claim must contain at least one expense line item.")
 
+        is_company_line_cat = getattr(self, "claim_category", "") in ("General Expense", "Branch Expense & Maintenance")
         for idx, row in enumerate(lines, start=1):
             if not getattr(row, "expense_date", None):
                 row.expense_date = self.posting_date or nowdate()
+            if is_company_line_cat and not getattr(row, "company", None) and getattr(self, "company", None):
+                row.company = self.company
 
             merchant = (getattr(row, "merchant_name", "") or "").strip()
             if not merchant:

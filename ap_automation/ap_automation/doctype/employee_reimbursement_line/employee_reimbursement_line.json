@@ -7,6 +7,7 @@
  "engine": "InnoDB",
  "field_order": [
   "expense_date",
+  "company",
   "branch_expense_category",
   "expense_type",
   "expense_head",
@@ -31,6 +32,16 @@
    "in_list_view": 1,
    "label": "Expense Date",
    "reqd": 1
+  },
+  {
+   "columns": 2,
+   "fieldname": "company",
+   "fieldtype": "Link",
+   "ignore_user_permissions": 1,
+   "in_list_view": 1,
+   "label": "Company",
+   "options": "Company",
+   "reqd": 0
   },
   {
    "columns": 2,

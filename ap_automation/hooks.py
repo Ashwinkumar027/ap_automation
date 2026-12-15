@@ -25,7 +25,8 @@ app_include_js = [
     "/assets/ap_automation/js/ap_receipt_gallery.js?v=20261209a",
     "/assets/ap_automation/js/ap_workspace_dashboard.js?v=20261209a",
     "/assets/ap_automation/js/ap_clarification_thread.js?v=20261209a",
-    "/assets/ap_automation/js/ap_listview_enhancements.js?v=20261118a"
+    "/assets/ap_automation/js/ap_listview_enhancements.js?v=20261118a",
+    "/assets/ap_automation/js/ap_master_sync.js?v=20261215a"
 ]
 
 # Scoped to AP Automation DocTypes only to preserve default Frappe Desk across all other apps
@@ -140,11 +141,37 @@ fixtures = [
 # DOC EVENTS (Vendor Master Deduplication & Compliance)
 # --------------------------------------------------------------------------------------
 doc_events = {
+    "Employee": {
+        "on_update": "ap_automation.services.master_sync_service.on_employee_update"
+    },
     "Supplier": {
-        "validate": "ap_automation.services.vendor_master_service.validate_supplier_deduplication"
+        "validate": "ap_automation.services.vendor_master_service.validate_supplier_deduplication",
+        "on_update": "ap_automation.services.master_sync_service.on_supplier_update"
     },
     "Bank Account": {
-        "before_save": "ap_automation.services.bank_account_workflow_service.validate_bank_account_status_transition"
+        "before_save": "ap_automation.services.bank_account_workflow_service.validate_bank_account_status_transition",
+        "on_update": "ap_automation.services.master_sync_service.on_bank_account_update"
+    },
+    "Employee Reimbursement Claim": {
+        "before_validate": "ap_automation.services.master_sync_service.sync_employee_reimbursement_before_validate"
+    },
+    "Pre Travel Request": {
+        "before_validate": "ap_automation.services.master_sync_service.sync_pre_travel_before_validate"
+    },
+    "Petty Cash Entry": {
+        "before_validate": "ap_automation.services.master_sync_service.sync_petty_cash_before_validate"
+    },
+    "Event Advance Request": {
+        "before_validate": "ap_automation.services.master_sync_service.sync_event_advance_before_validate"
+    },
+    "Vendor Invoice Claim": {
+        "before_validate": "ap_automation.services.master_sync_service.sync_vendor_invoice_before_validate"
+    },
+    "Admin Weekly Vendor Claim": {
+        "before_validate": "ap_automation.services.master_sync_service.sync_admin_weekly_vendor_before_validate"
+    },
+    "AP Purchase Order": {
+        "before_validate": "ap_automation.services.master_sync_service.sync_ap_purchase_order_before_validate"
     }
 }
 

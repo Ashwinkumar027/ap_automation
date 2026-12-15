@@ -76,6 +76,150 @@ function toggle_branch_expense_column(frm) {
         }
     } catch (e) {}
 }
+
+function is_company_line_category(frm) {
+    const cat = frm && frm.doc && frm.doc.claim_category;
+    return cat === 'General Expense' || cat === 'Branch Expense & Maintenance';
+}
+
+function toggle_line_company_column(frm) {
+    if (!frm) return;
+    try {
+        const show_company = is_company_line_category(frm);
+        const hidden_val = show_company ? 0 : 1;
+        const list_val = show_company ? 1 : 0;
+
+        const field = frm.get_field('expense_lines');
+        const grid = field && field.grid;
+        if (!grid) return;
+
+        frm.set_df_property('expense_lines', 'hidden', hidden_val, frm.docname, 'company');
+        frm.set_df_property('expense_lines', 'in_list_view', list_val, frm.docname, 'company');
+
+        const base_meta_df = frappe.meta.get_docfield('Employee Reimbursement Line', 'company');
+        if (base_meta_df) {
+            base_meta_df.hidden = hidden_val;
+            base_meta_df.in_list_view = list_val;
+        }
+        const meta_df = frappe.meta.get_docfield('Employee Reimbursement Line', 'company', frm.docname);
+        if (meta_df) {
+            meta_df.hidden = hidden_val;
+            meta_df.in_list_view = list_val;
+        }
+        const grid_df = grid.get_docfield('company');
+        if (grid_df) {
+            grid_df.hidden = hidden_val;
+            grid_df.in_list_view = list_val;
+        }
+        if (grid.fields_map && grid.fields_map['company']) {
+            grid.fields_map['company'].hidden = hidden_val;
+            grid.fields_map['company'].in_list_view = list_val;
+        }
+        if (Array.isArray(grid.docfields)) {
+            const found_df = grid.docfields.find(d => d.fieldname === 'company');
+            if (found_df) {
+                found_df.hidden = hidden_val;
+                found_df.in_list_view = list_val;
+            }
+        }
+        if (Array.isArray(grid.grid_rows) && grid.grid_rows.length > 0) {
+            grid.update_docfield_property('company', 'hidden', hidden_val);
+            grid.update_docfield_property('company', 'in_list_view', list_val);
+        }
+
+        if (show_company) {
+            const us = frappe.get_user_settings(frm.doctype, 'GridView');
+            const custom_cols = us && us['Employee Reimbursement Line'];
+            if (Array.isArray(custom_cols) && custom_cols.length > 0 && !custom_cols.some(c => c.fieldname === 'company')) {
+                custom_cols.splice(1, 0, { fieldname: 'company', columns: 2 });
+            }
+        }
+        if (grid._company_col_visible !== show_company) {
+            grid._company_col_visible = show_company;
+            grid.reset_grid();
+            setTimeout(() => bind_custom_grid_uploaders(frm), 150);
+        }
+    } catch (e) {}
+}
+
+function render_company_wise_summary(frm) {
+    if (!frm) return;
+    const show = is_company_line_category(frm);
+    frm.toggle_display('sb_company_wise_summary', show);
+    frm.toggle_display('company_wise_summary_html', show);
+    const fld = frm.get_field('company_wise_summary_html');
+    if (!fld || !fld.$wrapper) return;
+    if (!show) {
+        fld.$wrapper.html('');
+        return;
+    }
+
+    const lines = frm.doc.expense_lines || [];
+    if (lines.length === 0) {
+        fld.$wrapper.html('<div style="padding: 10px 12px; background: #f8fafc; border: 1px dashed #cbd5e1; border-radius: 6px; color: #64748b; font-size: 12px;">Add expense lines with a Company to view the Company-Wise Spend Breakdown.</div>');
+        return;
+    }
+
+    const by_company = {};
+    let overall_count = 0;
+    let overall_spend = 0.0;
+    let overall_payable = 0.0;
+
+    lines.forEach(row => {
+        const comp = (row.company || frm.doc.company || 'Unassigned Company').trim();
+        const amt = parseFloat(row.amount || 0.0);
+        const disputed = cint(row.is_disputed) === 1;
+        if (!by_company[comp]) {
+            by_company[comp] = { count: 0, spend: 0.0, payable: 0.0 };
+        }
+        by_company[comp].count += 1;
+        by_company[comp].spend += amt;
+        if (!disputed) {
+            by_company[comp].payable += amt;
+        }
+        overall_count += 1;
+        overall_spend += amt;
+        if (!disputed) {
+            overall_payable += amt;
+        }
+    });
+
+    const fmt = (val) => '₹ ' + (Math.round(val * 100) / 100).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const rows_html = Object.keys(by_company).map(comp => {
+        const d = by_company[comp];
+        return '<tr>' +
+            '<td style="padding: 8px 12px; border-bottom: 1px solid #e2e8f0; font-weight: 500; color: #1e293b;">' + frappe.utils.escape_html(comp) + '</td>' +
+            '<td style="padding: 8px 12px; border-bottom: 1px solid #e2e8f0; text-align: center; color: #475569;">' + d.count + '</td>' +
+            '<td style="padding: 8px 12px; border-bottom: 1px solid #e2e8f0; text-align: right; color: #1e293b;">' + fmt(d.spend) + '</td>' +
+            '<td style="padding: 8px 12px; border-bottom: 1px solid #e2e8f0; text-align: right; font-weight: 600; color: #0f172a;">' + fmt(d.payable) + '</td>' +
+        '</tr>';
+    }).join('');
+
+    const html = '<div style="margin-top: 6px; border: 1px solid #cbd5e1; border-radius: 8px; overflow: hidden; background: #fff;">' +
+        '<div style="padding: 8px 12px; background: #f1f5f9; border-bottom: 1px solid #cbd5e1; font-weight: 600; font-size: 12px; color: #1e3a8a; text-transform: uppercase; letter-spacing: 0.3px;">Company-Wise Spend Breakdown</div>' +
+        '<table style="width: 100%; border-collapse: collapse; font-size: 12.5px;">' +
+            '<thead>' +
+                '<tr style="background: #f8fafc; color: #475569; font-size: 11.5px; text-transform: uppercase;">' +
+                    '<th style="padding: 8px 12px; text-align: left; border-bottom: 1px solid #e2e8f0;">Company</th>' +
+                    '<th style="padding: 8px 12px; text-align: center; border-bottom: 1px solid #e2e8f0;">Bills</th>' +
+                    '<th style="padding: 8px 12px; text-align: right; border-bottom: 1px solid #e2e8f0;">Total Spend (₹)</th>' +
+                    '<th style="padding: 8px 12px; text-align: right; border-bottom: 1px solid #e2e8f0;">Net Payable (₹)</th>' +
+                '</tr>' +
+            '</thead>' +
+            '<tbody>' + rows_html + '</tbody>' +
+            '<tfoot>' +
+                '<tr style="background: #eff6ff; font-weight: 700; color: #1e3a8a;">' +
+                    '<td style="padding: 9px 12px; border-top: 2px solid #bfdbfe;">Overall Total</td>' +
+                    '<td style="padding: 9px 12px; border-top: 2px solid #bfdbfe; text-align: center;">' + overall_count + '</td>' +
+                    '<td style="padding: 9px 12px; border-top: 2px solid #bfdbfe; text-align: right;">' + fmt(overall_spend) + '</td>' +
+                    '<td style="padding: 9px 12px; border-top: 2px solid #bfdbfe; text-align: right;">' + fmt(overall_payable) + '</td>' +
+                '</tr>' +
+            '</tfoot>' +
+        '</table>' +
+    '</div>';
+    fld.$wrapper.html(html);
+}
+
 // Copyright (c) 2026, Quantique and contributors
 // For license information, please see license.txt
 
@@ -115,6 +259,8 @@ frappe.ui.form.on('Employee Reimbursement Claim', {
         apply_claim_flow_styles();
         setup_expense_subtype_query(frm);
         toggle_branch_expense_column(frm);
+        toggle_line_company_column(frm);
+        render_company_wise_summary(frm);
         frm.set_query('pre_travel_request', function() {
             return {
                 filters: {
@@ -234,6 +380,8 @@ frappe.ui.form.on('Employee Reimbursement Claim', {
         toggle_category_sections(frm, false);
         setup_expense_subtype_query(frm);
         toggle_branch_expense_column(frm);
+        toggle_line_company_column(frm);
+        render_company_wise_summary(frm);
         frm.trigger('setup_dashboard_alerts');
         frm.trigger('render_stage_action_buttons');
         frm.trigger('setup_receipt_gallery_and_tools');
@@ -352,6 +500,8 @@ frappe.ui.form.on('Employee Reimbursement Claim', {
         toggle_category_sections(frm, true);
         setup_expense_subtype_query(frm);
         toggle_branch_expense_column(frm);
+        toggle_line_company_column(frm);
+        render_company_wise_summary(frm);
         update_multi_leg_travel_calculations(frm);
         update_team_lunch_calculations(frm);
         frm.trigger('calculate_totals');
@@ -1156,6 +1306,7 @@ frappe.ui.form.on('Employee Reimbursement Claim', {
         if (Math.abs(parseFloat(frm.doc.net_payable_amount || 0.0) - rounded_total) > 0.001) {
             frm.set_value('net_payable_amount', rounded_total);
         }
+        render_company_wise_summary(frm);
     }
 });
 
@@ -1164,12 +1315,21 @@ frappe.ui.form.on('Employee Reimbursement Line', {
     amount: function(frm, cdt, cdn) {
         frm.trigger('calculate_totals');
     },
+    company: function(frm) {
+        render_company_wise_summary(frm);
+    },
+    is_disputed: function(frm) {
+        render_company_wise_summary(frm);
+    },
     expense_lines_remove: function(frm) {
         frm.trigger('calculate_totals');
         setTimeout(() => bind_custom_grid_uploaders(frm), 200);
     },
     expense_lines_add: function(frm, cdt, cdn) {
         const row = locals[cdt][cdn];
+        if (is_company_line_category(frm) && !row.company && frm.doc.company) {
+            frappe.model.set_value(cdt, cdn, 'company', frm.doc.company);
+        }
         if (frm.doc.claim_category === 'Branch Expense & Maintenance') {
             if (!row.branch_expense_category) {
                 frappe.model.set_value(cdt, cdn, 'branch_expense_category', frm.doc.branch_expense_category || 'Housekeeping Materials');
@@ -1182,6 +1342,8 @@ frappe.ui.form.on('Employee Reimbursement Line', {
         setTimeout(() => bind_custom_grid_uploaders(frm), 200);
         setup_expense_subtype_query(frm);
         toggle_branch_expense_column(frm);
+        toggle_line_company_column(frm);
+        render_company_wise_summary(frm);
     },
     form_render: function(frm) {
         setTimeout(() => bind_custom_grid_uploaders(frm), 200);

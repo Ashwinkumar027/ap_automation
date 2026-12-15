@@ -49,13 +49,13 @@ def is_vendor_team_or_accounts_user(user: Optional[str] = None) -> bool:
 
 def get_vendor_invoice_permission_query_conditions(user: Optional[str] = None) -> str:
     """
-    Accounts and Admin procurement teams see ALL vendor invoice claims.
-    Requesters and creators always see claims created by themselves or assigned to them for approval.
+    Accounts L1 Auditor, Accounts Director, and Payment Releaser see ALL vendor invoice claims.
+    Other roles (including Receptionist, Admin L1/L2, and Employees) see ONLY claims they created or are assigned to approve.
     """
     if not user:
         user = frappe.session.user
 
-    if is_vendor_team_or_accounts_user(user):
+    if is_accounts_user(user):
         return ""
 
     escaped_user = frappe.db.escape(user)
@@ -74,7 +74,7 @@ def has_vendor_invoice_permission(doc, user: Optional[str] = None, ptype: str = 
     if not doc or isinstance(doc, str):
         return None
 
-    if is_vendor_team_or_accounts_user(user):
+    if is_accounts_user(user):
         return True
 
     # Creator
@@ -142,19 +142,21 @@ def has_admin_weekly_vendor_permission(doc, user: Optional[str] = None, ptype: s
 
 def get_ap_purchase_order_permission_query_conditions(user: Optional[str] = None) -> str:
     """
-    Accounts, Admin, and Procurement teams see ALL AP Purchase Orders.
-    Regular employees see ONLY Purchase Orders they created or where they are the SPOC.
+    Accounts L1 Auditor, Accounts Director, and Payment Releaser see ALL AP Purchase Orders.
+    Other roles (including Receptionist, Admin L1/L2, and Employees) see ONLY POs they created, where they are SPOC, or assigned signatory.
     """
     if not user:
         user = frappe.session.user
 
-    if is_vendor_team_or_accounts_user(user):
+    if is_accounts_user(user):
         return ""
 
     escaped_user = frappe.db.escape(user)
     return f"""(
         `tabAP Purchase Order`.`owner` = {escaped_user}
+        OR `tabAP Purchase Order`.`spoc_user` = {escaped_user}
         OR `tabAP Purchase Order`.`spoc_email` = {escaped_user}
+        OR `tabAP Purchase Order`.`authorised_signatory` = {escaped_user}
     )"""
 
 
@@ -164,10 +166,15 @@ def has_ap_purchase_order_permission(doc, user: Optional[str] = None, ptype: str
     if not doc or isinstance(doc, str):
         return None
 
-    if is_vendor_team_or_accounts_user(user):
+    if is_accounts_user(user):
         return True
 
-    if getattr(doc, "owner", None) == user or getattr(doc, "spoc_email", None) == user:
+    if (
+        getattr(doc, "owner", None) == user
+        or getattr(doc, "spoc_user", None) == user
+        or getattr(doc, "spoc_email", None) == user
+        or getattr(doc, "authorised_signatory", None) == user
+    ):
         return True
 
     return False
