@@ -813,20 +813,26 @@ def download_event_all_attachments_zip(event_name: str) -> None:
 
 @frappe.whitelist()
 def get_active_expense_heads():
-    """Returns sorted list of active expense heads from AP Expense Head Master."""
+    """Returns combined list of standard + active AP Expense Head Master entries (deduplicated)."""
+    default_heads = [
+        "STAFF WELFARE", "FOOD EXPENSES", "OFFICE EXPENSES", "OFFICE EXPENSES - GROCERY",
+        "OFFICE EXPENSES - POOJA", "PRINTING & STATIONARY", "COURIER CHARGES",
+        "POWER & FUEL EXPENSES", "TRAVEL EXPENSES", "OTHER EXPENSES", "OTHER / VENDOR LEDGER"
+    ]
     heads = frappe.get_all(
         "AP Expense Head Master",
         filters={"is_active": 1},
         fields=["head_name", "category_group"],
         order_by="sort_order asc, head_name asc"
     )
-    if not heads:
-        return [
-            "STAFF WELFARE", "FOOD EXPENSES", "OFFICE EXPENSES", "OFFICE EXPENSES - GROCERY",
-            "OFFICE EXPENSES - POOJA", "PRINTING & STATIONARY", "COURIER CHARGES",
-            "POWER & FUEL EXPENSES", "TRAVEL EXPENSES", "OTHER EXPENSES", "OTHER / VENDOR LEDGER"
-        ]
-    return [h["head_name"] for h in heads]
+    combined = list(default_heads)
+    seen = {h.strip().upper() for h in combined}
+    for h in heads:
+        name = (h.get("head_name") or "").strip()
+        if name and name.upper() not in seen:
+            combined.append(name)
+            seen.add(name.upper())
+    return combined
 
 
 @frappe.whitelist()

@@ -1651,14 +1651,20 @@ function refresh_grid_expense_head_options(frm, callback) {
         method: 'ap_automation.services.attachment_service.get_active_expense_heads',
         callback: function (r) {
             let heads = r.message || [];
-            const all_options = [''].concat(heads).concat(['➕ Add New Expense Head...']);
+            const all_options_str = [''].concat(heads).concat(['➕ Add New Expense Head...']).join('\n');
             if (frm.fields_dict['expense_lines'] && frm.fields_dict['expense_lines'].grid) {
                 const grid = frm.fields_dict['expense_lines'].grid;
                 const df = grid.docfields ? grid.docfields.find(f => f.fieldname === 'expense_head') : null;
-                if (df) {
-                    df.options = all_options.join('\n');
-                    grid.refresh();
+                if (df) df.options = all_options_str;
+                if (grid.fields_map && grid.fields_map['expense_head']) {
+                    grid.fields_map['expense_head'].options = all_options_str;
                 }
+                const meta_df = frappe.meta.get_docfield('Petty Cash Item', 'expense_head');
+                if (meta_df) meta_df.options = all_options_str;
+                try {
+                    frm.set_df_property('expense_lines', 'options', all_options_str, frm.docname, 'expense_head');
+                } catch (e) {}
+                grid.refresh();
             }
             if (callback) callback(heads);
         }

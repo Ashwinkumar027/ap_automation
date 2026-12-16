@@ -50,7 +50,7 @@
    "fieldtype": "Select",
    "in_list_view": 1,
    "label": "Vendor Category",
-   "options": "Housekeeping\nPantry\nCourier\nStationery\nPrinting\nRepairs & Maintenance\nOffice Supplies\nIT Hardware\nSecurity & Facility\nMiscellaneous"
+   "options": "Housekeeping\nPantry\nCourier\nStationery\nPrinting\nRepairs & Maintenance\nOffice Supplies\nIT Hardware\nSecurity & Facility\nMiscellaneous\nTea & Refreshments\nCourier & Logistics\nOffice Supplies & Stationery\nLocal Conveyance\nCleaning & Housekeeping"
   },
   {
    "columns": 2,
