@@ -294,7 +294,7 @@ class APPurchaseOrder(Document):
     def calculate_advance_commercials(self):
         """Computes advance payment obligation and remaining balance."""
         adv_pct_str = getattr(self, "advance_percentage", "0%") or "0%"
-        adv_pct = flt(adv_pct_str.replace("%", "").strip() or 0.0)
+        adv_pct = flt(str(adv_pct_str or "0").replace("%", "").strip() or 0.0)
 
         adv_amt = round(flt(self.grand_total) * (adv_pct / 100.0), 2)
         self.advance_amount = adv_amt
