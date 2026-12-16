@@ -869,6 +869,16 @@ def update_claim_row_expense_head(doctype, docname, row_idx, expense_head, custo
     Maintains full audit integrity and updates child line item in DB.
     """
     row_idx = int(row_idx)
+    if expense_head and str(expense_head).strip() and not frappe.db.exists("AP Expense Head Master", str(expense_head).strip()):
+        try:
+            frappe.get_doc({
+                "doctype": "AP Expense Head Master",
+                "head_name": str(expense_head).strip(),
+                "is_active": 1,
+                "sort_order": 50,
+            }).insert(ignore_permissions=True)
+        except Exception:
+            pass
     doc = frappe.get_doc(doctype, docname)
 
     table_field = None

@@ -1622,19 +1622,7 @@ function open_manage_expense_heads_dialog(frm) {
                         callback: function (res) {
                             if (res.message && (res.message.status === 'created' || res.message.status === 'updated')) {
                                 frappe.show_alert({ message: __(`✅ Expense Head <b>${res.message.head_name}</b> added successfully!`), indicator: 'green' }, 4);
-                                frappe.call({
-                                    method: 'ap_automation.services.attachment_service.get_active_expense_heads',
-                                    callback: function (re) {
-                                        if (re.message && frm.fields_dict['expense_lines'] && frm.fields_dict['expense_lines'].grid) {
-                                            const grid = frm.fields_dict['expense_lines'].grid;
-                                            const df = grid.docfields.find(f => f.fieldname === 'expense_head');
-                                            if (df) {
-                                                df.options = [''].concat(re.message).join('\n');
-                                                grid.refresh();
-                                            }
-                                        }
-                                    }
-                                });
+                                refresh_grid_expense_head_options(frm);
                             }
                         }
                     });
@@ -1647,26 +1635,14 @@ function open_manage_expense_heads_dialog(frm) {
 
 
 function refresh_grid_expense_head_options(frm, callback) {
-    frappe.call({
-        method: 'ap_automation.services.attachment_service.get_active_expense_heads',
-        callback: function (r) {
-            let heads = r.message || [];
-            const all_options_str = [''].concat(heads).concat(['➕ Add New Expense Head...']).join('\n');
-            if (frm.fields_dict['expense_lines'] && frm.fields_dict['expense_lines'].grid) {
-                const grid = frm.fields_dict['expense_lines'].grid;
-                const df = grid.docfields ? grid.docfields.find(f => f.fieldname === 'expense_head') : null;
-                if (df) df.options = all_options_str;
-                if (grid.fields_map && grid.fields_map['expense_head']) {
-                    grid.fields_map['expense_head'].options = all_options_str;
-                }
-                const meta_df = frappe.meta.get_docfield('Petty Cash Item', 'expense_head');
-                if (meta_df) meta_df.options = all_options_str;
-                try {
-                    frm.set_df_property('expense_lines', 'options', all_options_str, frm.docname, 'expense_head');
-                } catch (e) {}
-                grid.refresh();
-            }
-            if (callback) callback(heads);
-        }
+    // expense_head is a Link to AP Expense Head Master; filter to active heads cleanly
+    frm.set_query('expense_head', 'expense_lines', function () {
+        return { filters: { is_active: 1 } };
     });
+    if (callback) {
+        frappe.call({
+            method: 'ap_automation.services.attachment_service.get_active_expense_heads',
+            callback: function (r) { callback(r.message || []); }
+        });
+    }
 }
