@@ -140,10 +140,47 @@ def has_admin_weekly_vendor_permission(doc, user: Optional[str] = None, ptype: s
     return False
 
 
+def _get_po_matrix_scopes_for_user(user: str) -> list:
+    """
+    Returns active AP Approval Matrix scopes (company, department, allowed_statuses)
+    for AP Purchase Order where the given user is a designated_approver or holds approver_role.
+    Strictly enforces Matrix Company + Department scope so approvers only see POs in their configured scope.
+    """
+    if not user or not frappe.db.exists("DocType", "AP Approval Matrix"):
+        return []
+    user_roles = set(frappe.get_roles(user))
+    rows = frappe.db.sql("""
+        SELECT m.company, m.department, l.level_name, l.designated_approver, l.approver_role
+        FROM `tabAP Approval Matrix` m
+        JOIN `tabAP Approval Level Rule` l ON l.parent = m.name
+        WHERE m.is_active = 1
+          AND m.document_lane = 'AP Purchase Order'
+    """, as_dict=True)
+
+    scopes = []
+    for r in rows:
+        is_match = (r.designated_approver == user) or (r.approver_role and r.approver_role in user_roles)
+        if not is_match:
+            continue
+        lvl = (r.level_name or "").lower()
+        if "assistant" in lvl:
+            statuses = ["Pending Assistant Manager Review"]
+        elif "manager" in lvl or "l2" in lvl or "admin" in lvl:
+            statuses = ["Pending Admin Manager Review", "Pending Manager Review"]
+        else:
+            statuses = ["Pending HoD Approval", "Pending Assistant Manager Review", "Pending Admin Manager Review", "Pending Manager Review"]
+        scopes.append({
+            "company": (r.company or "").strip(),
+            "department": (r.department or "").strip(),
+            "statuses": statuses,
+        })
+    return scopes
+
+
 def get_ap_purchase_order_permission_query_conditions(user: Optional[str] = None) -> str:
     """
     Accounts L1 Auditor, Accounts Director, and Payment Releaser see ALL AP Purchase Orders.
-    Admin L1 / L2 Approvers see their own POs PLUS POs pending their Admin L1/L2 review stage.
+    Matrix Approvers see ONLY POs matching their AP Approval Matrix Company + Department + Stage.
     Regular employees see ONLY POs they created, where they are SPOC, or assigned signatory.
     """
     if not user:
@@ -162,11 +199,17 @@ def get_ap_purchase_order_permission_query_conditions(user: Optional[str] = None
         f"`tabAP Purchase Order`.`manager_reviewer` = {escaped_user}",
     ]
 
-    user_roles = set(frappe.get_roles(user)) if user else set()
-    if user_roles.intersection({"Admin L1 Approver", "Assistant Admin Manager"}):
-        clauses.append("`tabAP Purchase Order`.`status` = 'Pending Assistant Manager Review'")
-    if user_roles.intersection({"Admin L2 Approver", "Admin Manager"}):
-        clauses.append("`tabAP Purchase Order`.`status` IN ('Pending Admin Manager Review', 'Pending Manager Review')")
+    for sc in _get_po_matrix_scopes_for_user(user):
+        parts = []
+        if sc["company"]:
+            parts.append(f"`tabAP Purchase Order`.`company_entity` = {frappe.db.escape(sc['company'])}")
+        if sc["department"]:
+            parts.append(f"`tabAP Purchase Order`.`spoc_department` = {frappe.db.escape(sc['department'])}")
+        if sc["statuses"]:
+            st_list = ", ".join(frappe.db.escape(s) for s in sc["statuses"])
+            parts.append(f"`tabAP Purchase Order`.`status` IN ({st_list})")
+        if parts:
+            clauses.append("(" + " AND ".join(parts) + ")")
 
     return "(" + " OR ".join(clauses) + ")"
 
@@ -190,11 +233,17 @@ def has_ap_purchase_order_permission(doc, user: Optional[str] = None, ptype: str
     ):
         return True
 
-    user_roles = set(frappe.get_roles(user)) if user else set()
-    st = getattr(doc, "status", "") or ""
-    if st == "Pending Assistant Manager Review" and user_roles.intersection({"Admin L1 Approver", "Assistant Admin Manager"}):
-        return True
-    if st in ("Pending Admin Manager Review", "Pending Manager Review") and user_roles.intersection({"Admin L2 Approver", "Admin Manager"}):
+    doc_comp = (getattr(doc, "company_entity", "") or "").strip()
+    doc_dept = (getattr(doc, "spoc_department", "") or "").strip()
+    doc_status = (getattr(doc, "status", "") or "").strip()
+
+    for sc in _get_po_matrix_scopes_for_user(user):
+        if sc["company"] and sc["company"] != doc_comp:
+            continue
+        if sc["department"] and sc["department"] != doc_dept:
+            continue
+        if sc["statuses"] and doc_status not in sc["statuses"]:
+            continue
         return True
 
     return False
