@@ -1578,6 +1578,8 @@ window.APReceiptGallery = {
                         'TRAVEL EXPENSES', 'OTHER EXPENSES', 'OTHER / VENDOR LEDGER'
                     ];
 
+                    const ADD_NEW_OPT = '➕ Add New Expense Head...';
+                    const head_options = heads.concat([ADD_NEW_OPT]);
                     const edit_head_dialog = new frappe.ui.Dialog({
                         title: is_batch_audit ? __(`Modify Expense Head — ${target_voucher}`) : __(`Edit Expenses of Head — Row #${row_num}`),
                         fields: [
@@ -1585,13 +1587,22 @@ window.APReceiptGallery = {
                                 fieldname: 'expense_head',
                                 fieldtype: 'Select',
                                 label: __('Expenses of Head'),
-                                options: heads,
+                                options: head_options,
                                 default: heads.includes(current_head) ? current_head : heads[0],
                                 reqd: 1,
                                 change: function () {
                                     const val = edit_head_dialog.get_value('expense_head');
+                                    edit_head_dialog.set_df_property('new_head_name', 'hidden', val !== ADD_NEW_OPT);
+                                    edit_head_dialog.set_df_property('new_head_name', 'reqd', val === ADD_NEW_OPT ? 1 : 0);
                                     edit_head_dialog.set_df_property('custom_head', 'hidden', is_batch_audit || val !== 'OTHER / VENDOR LEDGER');
                                 }
+                            },
+                            {
+                                fieldname: 'new_head_name',
+                                fieldtype: 'Data',
+                                label: __('New Expense Head Name'),
+                                placeholder: __('e.g. MARKETING EXPENSES, TRANSPORT CHARGES'),
+                                hidden: 1
                             },
                             {
                                 fieldname: 'custom_head',
@@ -1604,7 +1615,24 @@ window.APReceiptGallery = {
                         ],
                         primary_action_label: __('Save Head'),
                         primary_action: function (vals) {
-                            const selected_head = vals.expense_head;
+                            let selected_head = vals.expense_head;
+                            if (selected_head === ADD_NEW_OPT) {
+                                const new_nm = (vals.new_head_name || '').trim();
+                                if (!new_nm) {
+                                    frappe.msgprint(__('Please enter a name for the new Expense Head.'));
+                                    return;
+                                }
+                                frappe.call({
+                                    method: 'ap_automation.services.attachment_service.create_or_edit_expense_head',
+                                    args: { head_name: new_nm },
+                                    async: false,
+                                    callback: function (cres) {
+                                        if (cres.message && cres.message.head_name) {
+                                            selected_head = cres.message.head_name;
+                                        }
+                                    }
+                                });
+                            }
                             const custom_val = (!is_batch_audit && selected_head === 'OTHER / VENDOR LEDGER') ? (vals.custom_head || '') : '';
                             const final_head_to_save = (!is_batch_audit && selected_head === 'OTHER / VENDOR LEDGER' && custom_val) ? custom_val : selected_head;
 

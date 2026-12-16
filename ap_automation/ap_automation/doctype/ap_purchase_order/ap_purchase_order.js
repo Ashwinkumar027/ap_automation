@@ -401,30 +401,30 @@ function render_custom_po_actions(frm) {
     if (frm.doc.status === 'Pending Assistant Manager Review') {
         let current_user = frappe.session.user;
         let is_admin = frappe.user.has_role('System Manager') || current_user === 'Administrator';
-        let is_l1 = frappe.user.has_role('Admin L1 Approver') || is_admin;
+        let is_l1 = frappe.user.has_role('Admin L1 Approver') || frappe.user.has_role('Assistant Admin Manager') || is_admin;
 
         if (is_l1) {
-            frm.add_custom_button(__('Approve and Sign PO'), function() {
+            frm.add_custom_button(__('Approve & Forward to Admin Manager'), function() {
                 frappe.prompt([
-                    { fieldname: 'remarks', fieldtype: 'Small Text', label: __('Approval Remarks / Notes'), reqd: 0 }
+                    { fieldname: 'remarks', fieldtype: 'Small Text', label: __('Assistant Manager Review Remarks'), reqd: 0 }
                 ], function(values) {
                     frappe.call({
                         method: 'review_by_assistant_manager',
                         doc: frm.doc,
                         args: { remarks: values.remarks },
                         freeze: true,
-                        freeze_message: __('Digitally Signing and Activating PO...'),
+                        freeze_message: __('Forwarding PO to Admin Manager (L2)...'),
                         callback: function(r) {
                             if (!r.exc) {
                                 frappe.show_alert({
-                                    message: __('Purchase Order approved and digitally signed. Status transitioned to Active PO.'),
+                                    message: __('Purchase Order approved by Assistant Manager and forwarded to Admin Manager (L2).'),
                                     indicator: 'green'
                                 }, 6);
                                 frm.reload_doc();
                             }
                         }
                     });
-                }, __('Assistant Manager Approval & Digital Seal'), __('Approve & Sign'));
+                }, __('Assistant Manager (L1) Approval'), __('Approve & Forward'));
             }).addClass('btn-success').css({
                 'background-color': '#16a34a',
                 'border-color': '#15803d',

@@ -143,7 +143,8 @@ def has_admin_weekly_vendor_permission(doc, user: Optional[str] = None, ptype: s
 def get_ap_purchase_order_permission_query_conditions(user: Optional[str] = None) -> str:
     """
     Accounts L1 Auditor, Accounts Director, and Payment Releaser see ALL AP Purchase Orders.
-    Other roles (including Receptionist, Admin L1/L2, and Employees) see ONLY POs they created, where they are SPOC, or assigned signatory.
+    Admin L1 / L2 Approvers see their own POs PLUS POs pending their Admin L1/L2 review stage.
+    Regular employees see ONLY POs they created, where they are SPOC, or assigned signatory.
     """
     if not user:
         user = frappe.session.user
@@ -152,12 +153,22 @@ def get_ap_purchase_order_permission_query_conditions(user: Optional[str] = None
         return ""
 
     escaped_user = frappe.db.escape(user)
-    return f"""(
-        `tabAP Purchase Order`.`owner` = {escaped_user}
-        OR `tabAP Purchase Order`.`spoc_user` = {escaped_user}
-        OR `tabAP Purchase Order`.`spoc_email` = {escaped_user}
-        OR `tabAP Purchase Order`.`authorised_signatory` = {escaped_user}
-    )"""
+    clauses = [
+        f"`tabAP Purchase Order`.`owner` = {escaped_user}",
+        f"`tabAP Purchase Order`.`spoc_user` = {escaped_user}",
+        f"`tabAP Purchase Order`.`spoc_email` = {escaped_user}",
+        f"`tabAP Purchase Order`.`authorised_signatory` = {escaped_user}",
+        f"`tabAP Purchase Order`.`assistant_manager_reviewer` = {escaped_user}",
+        f"`tabAP Purchase Order`.`manager_reviewer` = {escaped_user}",
+    ]
+
+    user_roles = set(frappe.get_roles(user)) if user else set()
+    if user_roles.intersection({"Admin L1 Approver", "Assistant Admin Manager"}):
+        clauses.append("`tabAP Purchase Order`.`status` = 'Pending Assistant Manager Review'")
+    if user_roles.intersection({"Admin L2 Approver", "Admin Manager"}):
+        clauses.append("`tabAP Purchase Order`.`status` IN ('Pending Admin Manager Review', 'Pending Manager Review')")
+
+    return "(" + " OR ".join(clauses) + ")"
 
 
 def has_ap_purchase_order_permission(doc, user: Optional[str] = None, ptype: str = "read") -> Optional[bool]:
@@ -174,7 +185,16 @@ def has_ap_purchase_order_permission(doc, user: Optional[str] = None, ptype: str
         or getattr(doc, "spoc_user", None) == user
         or getattr(doc, "spoc_email", None) == user
         or getattr(doc, "authorised_signatory", None) == user
+        or getattr(doc, "assistant_manager_reviewer", None) == user
+        or getattr(doc, "manager_reviewer", None) == user
     ):
+        return True
+
+    user_roles = set(frappe.get_roles(user)) if user else set()
+    st = getattr(doc, "status", "") or ""
+    if st == "Pending Assistant Manager Review" and user_roles.intersection({"Admin L1 Approver", "Assistant Admin Manager"}):
+        return True
+    if st in ("Pending Admin Manager Review", "Pending Manager Review") and user_roles.intersection({"Admin L2 Approver", "Admin Manager"}):
         return True
 
     return False
