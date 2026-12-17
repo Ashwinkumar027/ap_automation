@@ -306,8 +306,43 @@ def generate_reimbursement_excel_bytes(voucher_name: str):
                 ws.cell(row=curr_row, column=c).font = font_regular
             curr_row += 1
 
+        # Include Food Per Diem (if claimed on General / Branch Expense) so Excel Grand Total matches Net Payable
+        per_diem_val = flt(getattr(doc, "per_diem_amount", 0.0) or 0.0)
+        if per_diem_val > 0 and (getattr(doc, "is_per_diem_claimed", 0) or per_diem_val > 0):
+            ws.row_dimensions[curr_row].height = 20
+            ws.cell(row=curr_row, column=1, value=len(lines) + 1).alignment = align_center
+            ws.cell(row=curr_row, column=2, value=formatdate(doc.posting_date, "dd-mm-yyyy") if doc.posting_date else "").alignment = align_center
+            pd_days = getattr(doc, "per_diem_days", None)
+            pd_desc = f"Daily Food Per Diem ({pd_days} days)" if pd_days else "Daily Food Per Diem Allowance"
+            if is_company_line_cat:
+                ws.cell(row=curr_row, column=3, value=company_name).alignment = align_left
+                ws.cell(row=curr_row, column=4, value="FOOD PER DIEM").alignment = align_left
+                ws.cell(row=curr_row, column=5, value=pd_desc).alignment = align_left
+                c6 = ws.cell(row=curr_row, column=6, value=per_diem_val)
+                c6.alignment = align_right
+                c6.number_format = '₹ #,##0.00'
+                ws.cell(row=curr_row, column=7, value="Per Diem Allowance").alignment = align_left
+
+                if company_name not in by_company:
+                    by_company[company_name] = {"count": 0, "spend": 0.0, "payable": 0.0}
+                by_company[company_name]["count"] += 1
+                by_company[company_name]["spend"] += per_diem_val
+                by_company[company_name]["payable"] += per_diem_val
+            else:
+                ws.cell(row=curr_row, column=3, value="FOOD PER DIEM").alignment = align_left
+                ws.cell(row=curr_row, column=4, value=pd_desc).alignment = align_left
+                c5 = ws.cell(row=curr_row, column=5, value=per_diem_val)
+                c5.alignment = align_right
+                c5.number_format = '₹ #,##0.00'
+                ws.cell(row=curr_row, column=6, value="Per Diem Allowance").alignment = align_left
+
+            for c in range(1, col_count + 1):
+                ws.cell(row=curr_row, column=c).border = thin_border
+                ws.cell(row=curr_row, column=c).font = font_regular
+            curr_row += 1
+
         end_data_row = curr_row - 1
-        if not lines:
+        if not lines and per_diem_val <= 0:
             ws.merge_cells(start_row=curr_row, start_column=1, end_row=curr_row, end_column=col_count)
             ws.cell(row=curr_row, column=1, value="No individual line items recorded").alignment = align_center
             for c in range(1, col_count + 1):
@@ -321,7 +356,7 @@ def generate_reimbursement_excel_bytes(voucher_name: str):
         tot_label = ws.cell(row=curr_row, column=1, value="GRAND TOTAL")
         tot_label.font = font_header_bold
         tot_label.alignment = align_center
-        tot_amt = ws.cell(row=curr_row, column=amt_col, value=f"=SUM({amt_letter}{start_data_row}:{amt_letter}{end_data_row})" if lines else flt(doc.total_claim_amount or 0.0))
+        tot_amt = ws.cell(row=curr_row, column=amt_col, value=f"=SUM({amt_letter}{start_data_row}:{amt_letter}{end_data_row})" if (lines or per_diem_val > 0) else flt(doc.net_payable_amount or doc.total_claim_amount or 0.0))
         tot_amt.font = font_header_bold
         tot_amt.alignment = align_right
         tot_amt.number_format = '₹ #,##0.00'

@@ -441,7 +441,7 @@ def notify_manager_on_claim_submitted(docname: str) -> None:
 
     doc_url = _get_form_url("Employee Reimbursement Claim", docname)
     cat = doc.claim_category or doc.expense_type or "General Expense"
-    amount = flt(doc.total_claim_amount)
+    amount = flt(getattr(doc, 'net_payable_amount', 0) or doc.total_claim_amount)
     subject = f"[Claim #{doc.name}] {doc.employee_name} - {cat} (₹ {_safe_fmt_money(amount)}) - Submitted for Review"
     body = _build_html_template(
         title="New Expense Claim Submitted",
@@ -468,7 +468,7 @@ def notify_receptionist_on_manager_approved(docname: str) -> None:
     rec_users = _get_matrix_or_role_recipients(doc.company, 1, ["Receptionist"])
 
     doc_url = _get_form_url("Employee Reimbursement Claim", docname)
-    amount = flt(doc.total_claim_amount)
+    amount = flt(getattr(doc, 'net_payable_amount', 0) or doc.total_claim_amount)
     subject = f"Re: [Claim #{doc.name}] {doc.employee_name} - {doc.claim_category or 'Expense'} (₹ {_safe_fmt_money(amount)}) - Manager Approved"
     body = _build_html_template(
         title="Receipt Verification Required",
@@ -495,7 +495,7 @@ def notify_admin_l1_on_reception_verified(docname: str) -> None:
     l1_users = _get_matrix_or_role_recipients(doc.company, 2, ["Admin L1 Approver"])
 
     doc_url = _get_form_url("Employee Reimbursement Claim", docname)
-    amount = flt(doc.total_claim_amount)
+    amount = flt(getattr(doc, 'net_payable_amount', 0) or doc.total_claim_amount)
     subject = f"Re: [Claim #{doc.name}] {doc.employee_name} - {doc.claim_category or 'Expense'} (₹ {_safe_fmt_money(amount)}) - Reception Verified"
     body = _build_html_template(
         title="Admin L1 Operational Review",
@@ -522,7 +522,7 @@ def notify_admin_l2_on_admin_l1_approved(docname: str) -> None:
     l2_users = _get_matrix_or_role_recipients(doc.company, 3, ["Admin L2 Approver"])
 
     doc_url = _get_form_url("Employee Reimbursement Claim", docname)
-    amount = flt(doc.total_claim_amount)
+    amount = flt(getattr(doc, 'net_payable_amount', 0) or doc.total_claim_amount)
     subject = f"Re: [Claim #{doc.name}] {doc.employee_name} - {doc.claim_category or 'Expense'} (₹ {_safe_fmt_money(amount)}) - Admin L1 Approved"
     body = _build_html_template(
         title="Admin L2 Department Sign-Off",
@@ -549,7 +549,7 @@ def notify_accounts_l1_on_admin_l2_approved(docname: str) -> None:
     acc_users = _get_matrix_or_role_recipients(doc.company, 4, ["Accounts L1 Auditor"])
 
     doc_url = _get_form_url("Employee Reimbursement Claim", docname)
-    amount = flt(doc.total_claim_amount)
+    amount = flt(getattr(doc, 'net_payable_amount', 0) or doc.total_claim_amount)
     subject = f"Re: [Claim #{doc.name}] {doc.employee_name} - {doc.claim_category or 'Expense'} (₹ {_safe_fmt_money(amount)}) - Admin L2 Cleared"
     body = _build_html_template(
         title="Accounts L1 Line-Item & Tax Audit",
@@ -674,7 +674,7 @@ def notify_employee_on_claim_returned(docname: str, approver_role: str, reason: 
         return
 
     doc_url = _get_form_url("Employee Reimbursement Claim", docname)
-    amount = flt(doc.total_claim_amount)
+    amount = flt(getattr(doc, 'net_payable_amount', 0) or doc.total_claim_amount)
     subject = f"Re: [Claim #{doc.name}] {doc.employee_name} - {doc.claim_category or 'Expense'} (₹ {_safe_fmt_money(amount)}) - ⚠️ Returned by {approver_role}"
     body = _build_html_template(
         title="Claim Returned for Correction",
@@ -704,7 +704,7 @@ def notify_internal_stage_on_claim_returned(docname: str, target_stage: str, app
     """13. Triggered when claim is returned to Receptionist, Manager, or Admin L1."""
     doc = frappe.get_doc("Employee Reimbursement Claim", docname)
     doc_url = _get_form_url("Employee Reimbursement Claim", docname)
-    amount = flt(doc.total_claim_amount)
+    amount = flt(getattr(doc, 'net_payable_amount', 0) or doc.total_claim_amount)
 
     recipients = []
     if target_stage in ("Reporting Manager", "Manager"):
@@ -747,7 +747,7 @@ def notify_approver_on_fast_track_resubmitted(docname: str, rejecting_user: str,
         return
 
     doc_url = _get_form_url("Employee Reimbursement Claim", docname)
-    amount = flt(doc.total_claim_amount)
+    amount = flt(getattr(doc, 'net_payable_amount', 0) or doc.total_claim_amount)
     subject = f"⚡ Fast-Track Update: Claim #{doc.name} Returned Directly to Your Queue ({prior_stage})"
     body = _build_html_template(
         title="⚡ Fast-Track Resubmission Received",
