@@ -166,7 +166,8 @@ function render_company_wise_summary(frm) {
 
     const by_company = {};
     let overall_count = 0;
-    let overall_spend = 0.0;
+    let overall_bills = 0.0;
+    let overall_per_diem = 0.0;
     let overall_payable = 0.0;
 
     lines.forEach(row => {
@@ -174,15 +175,15 @@ function render_company_wise_summary(frm) {
         const amt = parseFloat(row.amount || 0.0);
         const disputed = cint(row.is_disputed) === 1;
         if (!by_company[comp]) {
-            by_company[comp] = { count: 0, spend: 0.0, payable: 0.0 };
+            by_company[comp] = { count: 0, bills: 0.0, per_diem: 0.0, payable: 0.0 };
         }
         by_company[comp].count += 1;
-        by_company[comp].spend += amt;
+        by_company[comp].bills += amt;
         if (!disputed) {
             by_company[comp].payable += amt;
         }
         overall_count += 1;
-        overall_spend += amt;
+        overall_bills += amt;
         if (!disputed) {
             overall_payable += amt;
         }
@@ -191,11 +192,11 @@ function render_company_wise_summary(frm) {
     if (per_diem_amt > 0) {
         const pd_comp = (frm.doc.company || 'Unassigned Company').trim();
         if (!by_company[pd_comp]) {
-            by_company[pd_comp] = { count: 0, spend: 0.0, payable: 0.0 };
+            by_company[pd_comp] = { count: 0, bills: 0.0, per_diem: 0.0, payable: 0.0 };
         }
-        by_company[pd_comp].spend += per_diem_amt;
+        by_company[pd_comp].per_diem += per_diem_amt;
         by_company[pd_comp].payable += per_diem_amt;
-        overall_spend += per_diem_amt;
+        overall_per_diem += per_diem_amt;
         overall_payable += per_diem_amt;
     }
 
@@ -205,7 +206,8 @@ function render_company_wise_summary(frm) {
         return '<tr>' +
             '<td style="padding: 8px 12px; border-bottom: 1px solid #e2e8f0; font-weight: 500; color: #1e293b;">' + frappe.utils.escape_html(comp) + '</td>' +
             '<td style="padding: 8px 12px; border-bottom: 1px solid #e2e8f0; text-align: center; color: #475569;">' + d.count + '</td>' +
-            '<td style="padding: 8px 12px; border-bottom: 1px solid #e2e8f0; text-align: right; color: #1e293b;">' + fmt(d.spend) + '</td>' +
+            '<td style="padding: 8px 12px; border-bottom: 1px solid #e2e8f0; text-align: right; color: #1e293b;">' + fmt(d.bills) + '</td>' +
+            '<td style="padding: 8px 12px; border-bottom: 1px solid #e2e8f0; text-align: right; color: #0369a1;">' + fmt(d.per_diem) + '</td>' +
             '<td style="padding: 8px 12px; border-bottom: 1px solid #e2e8f0; text-align: right; font-weight: 600; color: #0f172a;">' + fmt(d.payable) + '</td>' +
         '</tr>';
     }).join('');
@@ -217,7 +219,8 @@ function render_company_wise_summary(frm) {
                 '<tr style="background: #f8fafc; color: #475569; font-size: 11.5px; text-transform: uppercase;">' +
                     '<th style="padding: 8px 12px; text-align: left; border-bottom: 1px solid #e2e8f0;">Company</th>' +
                     '<th style="padding: 8px 12px; text-align: center; border-bottom: 1px solid #e2e8f0;">Bills</th>' +
-                    '<th style="padding: 8px 12px; text-align: right; border-bottom: 1px solid #e2e8f0;">Total Spend (₹)</th>' +
+                    '<th style="padding: 8px 12px; text-align: right; border-bottom: 1px solid #e2e8f0;">Bills Total (₹)</th>' +
+                    '<th style="padding: 8px 12px; text-align: right; border-bottom: 1px solid #e2e8f0;">Food Per Diem (₹)</th>' +
                     '<th style="padding: 8px 12px; text-align: right; border-bottom: 1px solid #e2e8f0;">Net Payable (₹)</th>' +
                 '</tr>' +
             '</thead>' +
@@ -226,7 +229,8 @@ function render_company_wise_summary(frm) {
                 '<tr style="background: #eff6ff; font-weight: 700; color: #1e3a8a;">' +
                     '<td style="padding: 9px 12px; border-top: 2px solid #bfdbfe;">Overall Total</td>' +
                     '<td style="padding: 9px 12px; border-top: 2px solid #bfdbfe; text-align: center;">' + overall_count + '</td>' +
-                    '<td style="padding: 9px 12px; border-top: 2px solid #bfdbfe; text-align: right;">' + fmt(overall_spend) + '</td>' +
+                    '<td style="padding: 9px 12px; border-top: 2px solid #bfdbfe; text-align: right;">' + fmt(overall_bills) + '</td>' +
+                    '<td style="padding: 9px 12px; border-top: 2px solid #bfdbfe; text-align: right;">' + fmt(overall_per_diem) + '</td>' +
                     '<td style="padding: 9px 12px; border-top: 2px solid #bfdbfe; text-align: right;">' + fmt(overall_payable) + '</td>' +
                 '</tr>' +
             '</tfoot>' +
