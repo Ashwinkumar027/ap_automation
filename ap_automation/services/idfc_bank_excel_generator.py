@@ -312,7 +312,7 @@ def download_idfc_bank_batch_excel(batch_name: str):
             or ""
         )
 
-        sanctioned_amt = flt(claim.get("sanctioned_amount") or claim.get("net_payable_amount") or claim.get("total_amount") or claim.get("total_claim_amount") or it.get("claimed_amount") or 0.0)
+        sanctioned_amt = flt(claim.get("net_payable_amount") or claim.get("sanctioned_amount") or claim.get("total_amount") or claim.get("total_claim_amount") or it.get("claimed_amount") or 0.0)
 
         if emp_id not in emp_groups:
             emp_groups[emp_id] = {
@@ -617,7 +617,7 @@ def download_idfc_employee_reimbursement_excel(voucher_name: str):
     email = emp_info.get("company_email") or emp_info.get("personal_email") or ""
 
     # Net payable amount (sanctioned_amount -> net_payable_amount -> total_amount)
-    amount = flt(doc.get("sanctioned_amount") or doc.get("net_payable_amount") or doc.get("total_amount") or 0.0)
+    amount = flt(doc.get("net_payable_amount") or doc.get("sanctioned_amount") or doc.get("total_amount") or 0.0)
     if amount <= 0:
         frappe.throw(_("No payable amount found on this reimbursement claim."))
 

@@ -280,7 +280,8 @@ def generate_reimbursement_excel_bytes(voucher_name: str):
             if is_company_line_cat:
                 row_comp = getattr(line, "company", None) or company_name
                 ws.cell(row=curr_row, column=3, value=row_comp).alignment = align_left
-                ws.cell(row=curr_row, column=4, value=getattr(line, "branch_expense_category", None) or line.expense_type or getattr(line, "expense_head", None) or category).alignment = align_left
+                purpose_val = (getattr(line, "branch_expense_category", None) if category == "Branch Expense & Maintenance" else None) or getattr(line, "expense_head", None) or line.expense_type or category
+                ws.cell(row=curr_row, column=4, value=purpose_val).alignment = align_left
                 ws.cell(row=curr_row, column=5, value=line.description or "").alignment = align_left
                 c6 = ws.cell(row=curr_row, column=6, value=flt(line.amount or 0.0))
                 c6.alignment = align_right
