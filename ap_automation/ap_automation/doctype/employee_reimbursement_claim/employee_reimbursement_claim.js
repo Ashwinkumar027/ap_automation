@@ -155,7 +155,11 @@ function render_company_wise_summary(frm) {
     }
 
     const lines = frm.doc.expense_lines || [];
-    if (lines.length === 0) {
+    const per_diem_amt = (cint(frm.doc.is_per_diem_claimed) === 1 || parseFloat(frm.doc.per_diem_amount || 0.0) > 0)
+        ? parseFloat(frm.doc.per_diem_amount || 0.0)
+        : 0.0;
+
+    if (lines.length === 0 && per_diem_amt <= 0) {
         fld.$wrapper.html('<div style="padding: 10px 12px; background: #f8fafc; border: 1px dashed #cbd5e1; border-radius: 6px; color: #64748b; font-size: 12px;">Add expense lines with a Company to view the Company-Wise Spend Breakdown.</div>');
         return;
     }
@@ -183,6 +187,17 @@ function render_company_wise_summary(frm) {
             overall_payable += amt;
         }
     });
+
+    if (per_diem_amt > 0) {
+        const pd_comp = (frm.doc.company || 'Unassigned Company').trim();
+        if (!by_company[pd_comp]) {
+            by_company[pd_comp] = { count: 0, spend: 0.0, payable: 0.0 };
+        }
+        by_company[pd_comp].spend += per_diem_amt;
+        by_company[pd_comp].payable += per_diem_amt;
+        overall_spend += per_diem_amt;
+        overall_payable += per_diem_amt;
+    }
 
     const fmt = (val) => '₹ ' + (Math.round(val * 100) / 100).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     const rows_html = Object.keys(by_company).map(comp => {
