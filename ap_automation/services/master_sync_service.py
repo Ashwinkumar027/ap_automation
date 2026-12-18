@@ -126,7 +126,7 @@ def _get_live_vendor_and_bank(supplier_id: str) -> dict:
         "bank_beneficiary_name": ba.get("account_name") or sup.get("supplier_name") or "",
         "bank_account_number": cstr(ba.get("bank_account_no") or "").strip(),
         "bank_ifsc_code": cstr(ba.get("branch_code") or "").strip().upper(),
-        "penny_drop_status": ba.get("penny_drop_status") or "",
+        "penny_drop_status": ba.get("penny_drop_status") or ("VERIFIED" if ba.get("approval_status") == "Approved / Active" else "UNVERIFIED"),
         "approval_status": ba.get("approval_status") or "",
         "bank_proof_attachment": ba.get("bank_proof_attachment") or "",
     }
@@ -434,11 +434,14 @@ def _push_vendor_and_bank_to_open_drafts(supplier_id: str):
             for n in po_names:
                 frappe.db.set_value("AP Purchase Order", n, po_updates, update_modified=False)
 
-    # 2. Vendor Invoice Claim (Header + Child Items on Drafts)
+    # Open / in-progress (not yet paid/settled/cancelled) status filter for Bank Verification sync
+    unpaid_filter = ["not in", ["Paid", "Paid via Bank Transfer", "Disbursed", "Disbursed via Corporate Bank Transfer", "Settled", "Cancelled"]]
+
+    # 2. Vendor Invoice Claim (Header + Child Items on Drafts & Pending-Approval claims)
     if frappe.db.exists("DocType", "Vendor Invoice Claim"):
         vic_drafts = set(frappe.get_all(
             "Vendor Invoice Claim",
-            filters={"docstatus": 0, "status": _draft_status_filter()},
+            filters={"docstatus": 0, "status": unpaid_filter},
             pluck="name",
         ))
         if vic_drafts:
@@ -469,11 +472,11 @@ def _push_vendor_and_bank_to_open_drafts(supplier_id: str):
                     for rn in item_rows:
                         frappe.db.set_value("Vendor Invoice Item", rn, row_updates, update_modified=False)
 
-    # 3. Admin Weekly Vendor Claim (Child Lines on Drafts)
+    # 3. Admin Weekly Vendor Claim (Child Lines on Drafts & Pending-Approval claims)
     if frappe.db.exists("DocType", "Admin Weekly Vendor Claim") and frappe.db.exists("DocType", "Admin Vendor Claim Item"):
         aw_drafts = frappe.get_all(
             "Admin Weekly Vendor Claim",
-            filters={"docstatus": 0, "status": _draft_status_filter()},
+            filters={"docstatus": 0, "status": unpaid_filter},
             pluck="name",
         )
         if aw_drafts:
