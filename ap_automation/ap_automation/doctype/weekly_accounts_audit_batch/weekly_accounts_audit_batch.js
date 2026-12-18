@@ -1207,8 +1207,9 @@ function open_voucher_proofs_modal(frm, voucher_no) {
 // --------------------------------------------------------------------------------------
 function open_fetch_claims_dialog(frm) {
     const is_accounts_phase = frm.doc.status === 'Pending Accounts L1 Audit';
-    const default_stage = is_accounts_phase ? 'Admin L2 Approved' : 'Receptionist Verified';
-    const default_date = frm.doc.batch_date || frappe.datetime.nowdate();
+    const default_stage = is_accounts_phase ? 'Admin Approved' : 'Receptionist Verified';
+    const today_str = frappe.datetime.nowdate();
+    const default_date = (frm.doc.batch_date && frm.doc.batch_date > today_str) ? frm.doc.batch_date : today_str;
 
     const d = new frappe.ui.Dialog({
         title: __('📥 Fetch Eligible Claims into Weekly Batch'),
@@ -1218,6 +1219,7 @@ function open_fetch_claims_dialog(frm) {
                 fieldtype: 'Link',
                 label: __('Company Entity'),
                 options: 'Company',
+                ignore_user_permissions: 1,
                 default: frm.doc.company,
                 reqd: 1,
                 change: () => update_fetch_preview()
