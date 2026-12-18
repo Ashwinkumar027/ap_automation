@@ -445,3 +445,55 @@ def has_event_settlement_permission(doc, user: Optional[str] = None, ptype: str 
         getattr(doc, "owner", None) == user
         or getattr(doc, "spoc", None) == user
     )
+
+
+# ==============================================================================
+# 3. BANK ACCOUNT CROSS-COMPANY PERMISSION HOOKS (ACCOUNTS / ADMIN APPROVERS)
+# ==============================================================================
+
+def get_bank_account_permission_query_conditions(user: Optional[str] = None) -> str:
+    """
+    Accounts L1 Auditor, Accounts Director, Payment Releaser, and Admin L1/L2 approvers
+    see ALL Bank Account records across all companies (even when they have an HRMS Company User Permission).
+    Other users remain restricted to their permitted companies or records they own.
+    """
+    if not user:
+        user = frappe.session.user
+
+    if is_vendor_team_or_accounts_user(user):
+        return ""
+
+    # Respect HRMS Company User Permissions for non-AP/non-Accounts users
+    user_companies = frappe.get_all(
+        "User Permission",
+        filters={"user": user, "allow": "Company"},
+        pluck="for_value",
+    )
+    if user_companies:
+        comp_list = ", ".join(frappe.db.escape(c) for c in user_companies)
+        escaped_user = frappe.db.escape(user)
+        return f"(`tabBank Account`.`company` IN ({comp_list}) OR IFNULL(`tabBank Account`.`company`, '') = '' OR `tabBank Account`.`owner` = {escaped_user})"
+
+    return ""
+
+
+def has_bank_account_permission(doc, user: Optional[str] = None, ptype: str = "read") -> Optional[bool]:
+    if not user:
+        user = frappe.session.user
+    if not doc or isinstance(doc, str):
+        return None
+
+    if is_vendor_team_or_accounts_user(user):
+        return True
+
+    user_companies = frappe.get_all(
+        "User Permission",
+        filters={"user": user, "allow": "Company"},
+        pluck="for_value",
+    )
+    if user_companies:
+        doc_comp = getattr(doc, "company", None) or ""
+        if doc_comp and doc_comp not in user_companies and getattr(doc, "owner", None) != user:
+            return False
+
+    return True

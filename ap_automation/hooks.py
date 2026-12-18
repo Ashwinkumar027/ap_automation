@@ -55,7 +55,8 @@ permission_query_conditions = {
     "Event Master": "ap_automation.services.vendor_and_event_permission_service.get_event_master_permission_query_conditions",
     "Event Advance Request": "ap_automation.services.vendor_and_event_permission_service.get_event_advance_permission_query_conditions",
     "Event Expense Claim": "ap_automation.services.vendor_and_event_permission_service.get_event_expense_permission_query_conditions",
-    "Event Settlement": "ap_automation.services.vendor_and_event_permission_service.get_event_settlement_permission_query_conditions"
+    "Event Settlement": "ap_automation.services.vendor_and_event_permission_service.get_event_settlement_permission_query_conditions",
+    "Bank Account": "ap_automation.services.vendor_and_event_permission_service.get_bank_account_permission_query_conditions"
 }
 
 has_permission = {
@@ -67,7 +68,8 @@ has_permission = {
     "Event Master": "ap_automation.services.vendor_and_event_permission_service.has_event_master_permission",
     "Event Advance Request": "ap_automation.services.vendor_and_event_permission_service.has_event_advance_permission",
     "Event Expense Claim": "ap_automation.services.vendor_and_event_permission_service.has_event_expense_permission",
-    "Event Settlement": "ap_automation.services.vendor_and_event_permission_service.has_event_settlement_permission"
+    "Event Settlement": "ap_automation.services.vendor_and_event_permission_service.has_event_settlement_permission",
+    "Bank Account": "ap_automation.services.vendor_and_event_permission_service.has_bank_account_permission"
 }
 
 # --------------------------------------------------------------------------------------
