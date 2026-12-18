@@ -366,6 +366,7 @@ def after_install():
     reload_doctype_permissions()
     sync_event_and_vendor_custom_docperms()
     ensure_ap_permission_rules()
+    ensure_vendor_bank_cross_company_access()
     setup_reports()
     setup_workspaces()
     setup_desktop_icons()
@@ -524,6 +525,37 @@ def reset_stale_ap_grid_user_settings():
                 (json.dumps(data), r.user, r.doctype),
             )
             frappe.cache.hdel("_user_settings", f"{r.doctype}::{r.user}")
+
+
+
+def ensure_vendor_bank_cross_company_access():
+    """
+    Ensures ERPNext core Bank Account & Supplier company links ignore HRMS Company User Permissions
+    so Accounts L1 Auditor, Accounts Director, Payment Releaser, and Admin L1/L2 approvers
+    can view & approve vendor Bank Accounts and Suppliers across all group companies
+    without removing their HRMS/Attendance Company User Permissions.
+    """
+    targets = [
+        ("Bank Account", "company"),
+        ("Party Account", "company"),
+        ("Allowed To Transact With", "company"),
+    ]
+    for dt, fieldname in targets:
+        if not frappe.db.exists("DocType", dt):
+            continue
+        ps_name = f"{dt}-{fieldname}-ignore_user_permissions"
+        if not frappe.db.exists("Property Setter", ps_name):
+            frappe.get_doc({
+                "doctype": "Property Setter",
+                "doctype_or_field": "DocField",
+                "doc_type": dt,
+                "field_name": fieldname,
+                "property": "ignore_user_permissions",
+                "property_type": "Check",
+                "value": "1",
+            }).insert(ignore_permissions=True)
+        else:
+            frappe.db.set_value("Property Setter", ps_name, "value", "1")
 
 
 def after_migrate():
