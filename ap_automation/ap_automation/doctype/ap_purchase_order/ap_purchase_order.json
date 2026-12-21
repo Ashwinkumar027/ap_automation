@@ -266,7 +266,7 @@
    "fieldname": "default_uom",
    "fieldtype": "Select",
    "label": "Default Unit of Measurement (UOM)",
-   "options": "Licenses\nMonths\nHours\nUnits / Nos\nDays\nQuarterly Milestone\nAnnual Retainer\nLump Sum",
+   "options": "Licenses\nMonths\nHours\nUnits / Nos\nSq.Ft\nDays\nQuarterly Milestone\nAnnual Retainer\nLump Sum",
    "reqd": 1
   },
   {
