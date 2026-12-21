@@ -2284,6 +2284,13 @@ def submit_for_approval(docname: str):
         frappe.throw("Invoice Base Amount must be greater than zero.", title="Invalid Base Amount")
     inv_att = getattr(doc, "tax_invoice_attachment", None) or getattr(doc, "invoice_attachment", None)
     if not inv_att:
+        for _row in (getattr(doc, "items", None) or []):
+            _r_att = getattr(_row, "receipt_attachment", None) or getattr(_row, "invoice_attachment", None)
+            if _r_att:
+                inv_att = _r_att
+                doc.tax_invoice_attachment = _r_att
+                break
+    if not inv_att:
         frappe.throw("Invoice Attachment is mandatory before submitting for approval.", title="Missing Invoice Attachment")
 
     is_urgent = bool(getattr(doc, "is_urgent", 0))
