@@ -266,8 +266,9 @@ class APPurchaseOrder(Document):
             discount = flt(getattr(item, "discount_amount", 0.0)) or 0.0
             taxable = round(max((qty * rate) - discount, 0.0), 2)
 
-            gst_rate_str = getattr(item, "gst_rate", "18%") or "18%"
-            gst_pct = flt(gst_rate_str.replace("%", "").strip() or 18.0)
+            raw_gst = getattr(item, "gst_rate", None)
+            cleaned_gst = str(raw_gst).replace("%", "").strip() if raw_gst not in (None, "") else ""
+            gst_pct = flt(cleaned_gst) if cleaned_gst != "" else 18.0
             gst_val = round(taxable * (gst_pct / 100.0), 2)
 
             item.taxable_amount = taxable
