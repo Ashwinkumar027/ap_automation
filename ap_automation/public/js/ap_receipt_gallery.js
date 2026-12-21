@@ -2179,45 +2179,93 @@ window.APReceiptGallery = {
 })();
 
 // ======================================================================================
-// REUSABLE INLINE GRID ATTACHMENT BUTTONS (Replaces raw /private/files/... links)
-// Clicking an uploaded proof opens Proof & Receipt Gallery directly to that exact row!
+// REUSABLE INLINE GRID ATTACHMENT BUTTONS (Replaces raw /private/files/... & Reload File)
+// Works in BOTH static view AND active/editable row mode; clicking opens Audit Proofs!
 // ======================================================================================
-if (window.APReceiptGallery && !window.APReceiptGallery.bindGridAttachButtons) {
+if (window.APReceiptGallery) {
+    if (!document.getElementById('ap-grid-attach-override-css')) {
+        $('<style id="ap-grid-attach-override-css">').text(`
+            .ap-custom-attach-cell > .field-area,
+            .ap-custom-attach-cell > .static-area {
+                display: none !important;
+            }
+            .ap-custom-attach-cell {
+                display: flex !important;
+                align-items: center !important;
+                justify-content: center !important;
+                padding: 3px 4px !important;
+            }
+            .ap-custom-attach-mount {
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
+                gap: 4px;
+                max-width: 100%;
+            }
+        `).appendTo('head');
+    }
+
     window.APReceiptGallery.bindGridAttachButtons = function (frm, table_field, field_configs) {
         if (!frm || !frm.fields_dict || !frm.fields_dict[table_field]) return;
         const grid = frm.fields_dict[table_field].grid;
         if (!grid) return;
 
-        const is_editable = (frm.doc.docstatus === 0) && !frm.fields_dict[table_field].df.read_only;
-
         const render_all_cells = () => {
             if (!grid.grid_rows || !grid.grid_rows.length) return;
+            const is_editable = (frm.doc.docstatus === 0) && !frm.fields_dict[table_field].df.read_only;
+
             grid.grid_rows.forEach((grid_row, idx) => {
                 const row_data = grid_row.doc;
                 const row_elem = grid_row.row;
                 if (!row_data || !row_elem) return;
 
                 (field_configs || []).forEach(cfg => {
-                    const cell = row_elem.find(`.grid-static-col[data-fieldname="${cfg.fieldname}"]`);
+                    const cell = row_elem.find(`.col[data-fieldname="${cfg.fieldname}"], .grid-static-col[data-fieldname="${cfg.fieldname}"]`).first();
                     if (!cell.length) return;
+
+                    cell.addClass('ap-custom-attach-cell');
+                    let mount = cell.children('.ap-custom-attach-mount');
+                    if (!mount.length) {
+                        mount = $('<div class="ap-custom-attach-mount"></div>');
+                        cell.append(mount);
+                    }
+
                     const current_val = row_data[cfg.fieldname];
-                    cell.empty().css({
-                        'display': 'flex',
-                        'align-items': 'center',
-                        'justify-content': 'center',
-                        'padding': '3px 4px',
-                        'gap': '4px'
-                    });
+                    const state_key = (current_val ? String(current_val).trim() : '__empty__') + '|' + (is_editable ? '1' : '0');
+                    if (mount.attr('data-state-key') === state_key && mount.children().length > 0) {
+                        return;
+                    }
+                    mount.attr('data-state-key', state_key).empty();
+
+                    const open_uploader = (e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        new frappe.ui.FileUploader({
+                            doctype: frm.doctype,
+                            docname: frm.doc.name,
+                            folder: 'Home/Attachments',
+                            make_attachments_public: false,
+                            on_success(file_doc) {
+                                frappe.model.set_value(row_data.doctype, row_data.name, cfg.fieldname, file_doc.file_url).then(() => {
+                                    mount.removeAttr('data-state-key');
+                                    setTimeout(render_all_cells, 80);
+                                    if (typeof setup_vendor_receipt_gallery_button === 'function') {
+                                        try { setup_vendor_receipt_gallery_button(frm); } catch (err) {}
+                                    }
+                                });
+                            }
+                        });
+                    };
 
                     if (current_val && String(current_val).trim()) {
                         const badge_bg = cfg.badgeBg || '#ecfdf5';
                         const badge_color = cfg.badgeColor || '#047857';
                         const badge_border = cfg.badgeBorder || '#a7f3d0';
-                        const view_label = cfg.viewLabel || '📄 View Proof';
+                        const view_label = cfg.viewLabel || '📄 View Bill';
                         const badge = $(`
-                            <div style="display:inline-flex; align-items:center; gap:4px; background:${badge_bg}; border:1px solid ${badge_border}; border-radius:6px; padding:2px 7px; font-size:11px; font-weight:700; color:${badge_color}; max-width:100%;">
-                                <span class="ap-grid-view-proof" style="cursor:pointer; white-space:nowrap;" title="Open in Audit Proofs Gallery">${view_label}</span>
-                                ${is_editable ? '<span class="ap-grid-replace-proof" style="cursor:pointer; color:#64748b; font-size:11px; padding-left:3px; border-left:1px solid #cbd5e1;" title="Replace File">↺</span>' : ''}
+                            <div style="display:inline-flex; align-items:center; gap:5px; background:${badge_bg}; border:1px solid ${badge_border}; border-radius:6px; padding:2px 7px; font-size:11px; font-weight:700; color:${badge_color}; max-width:100%;">
+                                <span class="ap-grid-view-proof" style="cursor:pointer; white-space:nowrap;" title="Click to open in Audit Proofs Gallery">${view_label}</span>
+                                ${is_editable ? '<span class="ap-grid-replace-proof" style="cursor:pointer; color:#64748b; font-size:11px; padding-left:4px; border-left:1px solid #cbd5e1;" title="Replace / Upload New File">✏️</span>' : ''}
                             </div>
                         `);
 
@@ -2231,64 +2279,48 @@ if (window.APReceiptGallery && !window.APReceiptGallery.bindGridAttachButtons) {
                             }
                         });
 
-                        badge.find('.ap-grid-replace-proof').on('click', function (e) {
-                            e.preventDefault();
-                            e.stopPropagation();
-                            new frappe.ui.FileUploader({
-                                doctype: frm.doctype,
-                                docname: frm.doc.name,
-                                folder: 'Home/Attachments',
-                                make_attachments_public: false,
-                                on_success(file_doc) {
-                                    frappe.model.set_value(row_data.doctype, row_data.name, cfg.fieldname, file_doc.file_url).then(() => {
-                                        setTimeout(render_all_cells, 120);
-                                    });
-                                }
-                            });
-                        });
-
-                        cell.append(badge);
+                        badge.find('.ap-grid-replace-proof').on('click', open_uploader);
+                        mount.append(badge);
                     } else if (is_editable) {
-                        const add_label = cfg.addLabel || '📷 Add File';
+                        const add_label = cfg.addLabel || '📷 Add Bill';
                         const add_btn = $(`
                             <button type="button" class="btn btn-xs btn-default" style="font-size:11px; font-weight:600; padding:2px 8px; border-radius:6px; border:1px dashed #94a3b8; background:#f8fafc; color:#334155; white-space:nowrap;">
                                 ${add_label}
                             </button>
                         `);
-                        add_btn.on('click', function (e) {
-                            e.preventDefault();
-                            e.stopPropagation();
-                            new frappe.ui.FileUploader({
-                                doctype: frm.doctype,
-                                docname: frm.doc.name,
-                                folder: 'Home/Attachments',
-                                make_attachments_public: false,
-                                on_success(file_doc) {
-                                    frappe.model.set_value(row_data.doctype, row_data.name, cfg.fieldname, file_doc.file_url).then(() => {
-                                        setTimeout(render_all_cells, 120);
-                                    });
-                                }
-                            });
-                        });
-                        cell.append(add_btn);
+                        add_btn.on('click', open_uploader);
+                        mount.append(add_btn);
                     } else {
-                        cell.append('<span style="color:#94a3b8; font-size:11px;">—</span>');
+                        mount.append('<span style="color:#94a3b8; font-size:11px;">—</span>');
                     }
                 });
             });
         };
 
-        setTimeout(render_all_cells, 150);
-        setTimeout(render_all_cells, 450);
+        setTimeout(render_all_cells, 100);
+        setTimeout(render_all_cells, 350);
+        setTimeout(render_all_cells, 800);
 
         if (!grid._ap_attach_btn_hooked) {
             grid._ap_attach_btn_hooked = true;
             const orig_refresh = grid.refresh;
             grid.refresh = function () {
                 const res = orig_refresh.apply(this, arguments);
-                setTimeout(render_all_cells, 120);
+                setTimeout(render_all_cells, 80);
                 return res;
             };
+            if (typeof grid.add_new_row === 'function') {
+                const orig_add = grid.add_new_row;
+                grid.add_new_row = function () {
+                    const res = orig_add.apply(this, arguments);
+                    setTimeout(render_all_cells, 80);
+                    return res;
+                };
+            }
+            const $wrap = grid.wrapper || $(grid.parent);
+            $wrap.off('click.ap_attach_guard focusin.ap_attach_guard').on('click.ap_attach_guard focusin.ap_attach_guard', function () {
+                setTimeout(render_all_cells, 60);
+            });
         }
     };
 }
