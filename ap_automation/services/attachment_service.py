@@ -316,7 +316,7 @@ def get_all_claim_attachments(doctype: str, docname: str) -> List[Dict[str, Any]
                 ))
 
     # 3. Scan Generic other child tables
-    other_child_tables = ["lines", "items", "instructions", "vendor_lines", "expense_items", "imprest_items"]
+    other_child_tables = ["lines", "items", "instructions", "vendor_lines", "expense_items", "imprest_items", "quotations"]
     for table_field in other_child_tables:
         rows = getattr(doc, table_field, []) or []
         for row in rows:
@@ -342,6 +342,7 @@ def get_all_claim_attachments(doctype: str, docname: str) -> List[Dict[str, Any]
                     or getattr(row, "attach_receipt", None)
                     or getattr(row, "attachment", None)
                     or getattr(row, "quote_attachment", None)
+                    or getattr(row, "quotation_file", None)
                     or getattr(row, "tax_invoice_attachment", None),
                     "bill",
                     "🧾 1. Tax Invoice / Bill",
@@ -354,6 +355,13 @@ def get_all_claim_attachments(doctype: str, docname: str) -> List[Dict[str, Any]
                     "💳 2. Payment Proof (GPay/UPI)",
                     f"Payment Proof — {raw_v or 'Vendor'}",
                     "Payment Confirmation (GPay/UPI)",
+                ),
+                (
+                    getattr(row, "po_attachment", None),
+                    "extra",
+                    "📄 PO / Approval Copy",
+                    f"PO / Approval — {raw_v or 'Vendor'}",
+                    "Purchase Order / Approval Proof",
                 ),
                 (
                     getattr(row, "additional_proof_attachment", None),
@@ -404,9 +412,17 @@ def get_all_claim_attachments(doctype: str, docname: str) -> List[Dict[str, Any]
     p_amt = float(getattr(doc, "total_claim_amount", 0.0) or getattr(doc, "total_amount", 0.0) or getattr(doc, "total_invoice_amount", 0.0) or getattr(doc, "grand_total", 0.0) or 0.0)
     p_date = str(doc.get("posting_date", "") or doc.get("activity_date", "") or doc.get("invoice_date", ""))
 
+    seen_row_urls = {
+        (a.get("file_url") or "").strip().lower()
+        for a in attachments
+        if a.get("file_url")
+    }
     for fieldname, label, cat_label, p_type in parent_fields:
         file_url = getattr(doc, fieldname, None)
         if file_url and isinstance(file_url, str) and file_url.strip():
+            if file_url.strip().lower() in seen_row_urls:
+                continue
+            seen_row_urls.add(file_url.strip().lower())
             attachments.append(_build_attachment_entry(
                 doctype=doctype, docname=docname, doc=doc, source="parent",
                 proof_type=p_type, proof_label=label, row_idx=None,

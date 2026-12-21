@@ -216,6 +216,14 @@ frappe.ui.form.on("Vendor Invoice Claim", {
             }, __('Download Files'));
         }
 
+        if (window.APReceiptGallery && typeof window.APReceiptGallery.bindGridAttachButtons === 'function') {
+            window.APReceiptGallery.bindGridAttachButtons(frm, 'items', [
+                { fieldname: 'receipt_attachment', viewLabel: '📄 View Bill', addLabel: '📷 Add Bill', badgeBg: '#ecfdf5', badgeColor: '#047857', badgeBorder: '#a7f3d0' },
+                { fieldname: 'po_attachment', viewLabel: '📎 View PO', addLabel: '📎 Add PO', badgeBg: '#eff6ff', badgeColor: '#1d4ed8', badgeBorder: '#bfdbfe' },
+                { fieldname: 'bank_proof_attachment', viewLabel: '🏦 View Cheque', addLabel: '🏦 Add Cheque', badgeBg: '#fefce8', badgeColor: '#a16207', badgeBorder: '#fde047' }
+            ]);
+        }
+
         // Render dynamic approval action buttons based on current lifecycle stage & RBAC
         render_vendor_claim_approval_buttons(frm);
 
@@ -1396,7 +1404,13 @@ function get_vendor_claim_attachments(frm) {
         });
     }
 
-    if (frm.doc.bank_proof_attachment) {
+    const _row_urls = new Set();
+    (frm.doc.items || []).forEach(r => {
+        if (r.receipt_attachment) _row_urls.add(String(r.receipt_attachment).trim().toLowerCase());
+        if (r.po_attachment) _row_urls.add(String(r.po_attachment).trim().toLowerCase());
+        if (r.bank_proof_attachment) _row_urls.add(String(r.bank_proof_attachment).trim().toLowerCase());
+    });
+    if (frm.doc.bank_proof_attachment && !_row_urls.has(String(frm.doc.bank_proof_attachment).trim().toLowerCase())) {
         let url = frm.doc.bank_proof_attachment;
         let fname = url.split('/').pop().split('?')[0];
         let ext = fname.split('.').pop().toLowerCase();

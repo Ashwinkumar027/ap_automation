@@ -280,7 +280,7 @@ window.APReceiptGallery = {
         });
 
         // 3. Child tables for Admin Claims, Events & Items
-        ['lines', 'items', 'instructions', 'expense_items', 'imprest_items', 'vendor_lines'].forEach(table_field => {
+        ['lines', 'items', 'instructions', 'expense_items', 'imprest_items', 'vendor_lines', 'quotations'].forEach(table_field => {
             const rows = frm.doc[table_field] || [];
             rows.forEach((row, idx) => {
                 const raw_v = row.vendor_name || row.beneficiary_name || row.vendor || row.merchant_name || row.merchant || '';
@@ -377,6 +377,43 @@ window.APReceiptGallery = {
                     }
                 }
 
+                // In-row PO / Approval Attachment Display
+                if (row.po_attachment && typeof row.po_attachment === 'string' && row.po_attachment.trim()) {
+                    const po_url = row.po_attachment.trim();
+                    const po_name = po_url.split('/').pop().split('?')[0];
+                    const po_ext = (po_name.lastIndexOf('.') !== -1 ? po_name.substring(po_name.lastIndexOf('.')).toLowerCase() : '');
+                    atts.push({
+                        source: 'row',
+                        table_field: table_field,
+                        field_source: 'po_attachment',
+                        proof_type: 'extra',
+                        proof_label: '📄 PO / Approval Copy',
+                        row_idx: row.idx || (idx + 1),
+                        merchant: smart_title,
+                        subtitle: raw_v || raw_m || '',
+                        vendor: raw_v,
+                        vendor_name: raw_v,
+                        category: 'Purchase Order / Approval Proof',
+                        expense_head: head,
+                        custom_ledger_name: row.custom_ledger_name || '',
+                        description: row.description || row.remarks || '',
+                        amount: amt,
+                        taxable_value: parseFloat(row.base_amount || 0.0),
+                        tds_rate: parseFloat(row.tds_rate || 0.0),
+                        tds_amount: parseFloat(row.tds_amount || 0.0),
+                        gst_rate: String(row.gst_rate || ''),
+                        gst_amount: parseFloat(row.gst_amount || 0.0),
+                        date: dt,
+                        bill_no: b_no,
+                        file_url: po_url,
+                        view_url: self.buildViewUrl(frm, po_url),
+                        file_name: po_name,
+                        is_image: ['.png', '.jpg', '.jpeg', '.webp', '.gif', '.svg'].includes(po_ext),
+                        is_pdf: po_ext === '.pdf',
+                        extension: po_ext
+                    });
+                }
+
                 // In-row Bank Proof / Cancelled Cheque Display
                 if (row.bank_proof_attachment && typeof row.bank_proof_attachment === 'string' && row.bank_proof_attachment.trim()) {
                     const bp_url = row.bank_proof_attachment.trim();
@@ -425,6 +462,9 @@ window.APReceiptGallery = {
             { field: 'pre_approval_attachment', label: '📋 Pre-Approval Authorization Screenshot', cat: 'Audit Proof Document', proof_type: 'approval' }
         ];
 
+        const seen_row_urls = new Set(
+            atts.map(a => String(a.file_url || '').trim().toLowerCase()).filter(Boolean)
+        );
         parent_fields.forEach(pf => {
             let file_url = frm.doc[pf.field];
             if (!file_url && pf.field === 'bank_proof_attachment' && frm._bank_account_doc && frm._bank_account_doc.bank_proof_attachment) {
@@ -432,6 +472,10 @@ window.APReceiptGallery = {
             }
             if (file_url && typeof file_url === 'string' && file_url.trim()) {
                 const clean_url = file_url.trim();
+                if (seen_row_urls.has(clean_url.toLowerCase())) {
+                    return;
+                }
+                seen_row_urls.add(clean_url.toLowerCase());
                 const file_name = clean_url.split('/').pop().split('?')[0];
                 const ext = (file_name.lastIndexOf('.') !== -1 ? file_name.substring(file_name.lastIndexOf('.')).toLowerCase() : '');
                 atts.push({
@@ -2133,3 +2177,118 @@ window.APReceiptGallery = {
         }
     }
 })();
+
+// ======================================================================================
+// REUSABLE INLINE GRID ATTACHMENT BUTTONS (Replaces raw /private/files/... links)
+// Clicking an uploaded proof opens Proof & Receipt Gallery directly to that exact row!
+// ======================================================================================
+if (window.APReceiptGallery && !window.APReceiptGallery.bindGridAttachButtons) {
+    window.APReceiptGallery.bindGridAttachButtons = function (frm, table_field, field_configs) {
+        if (!frm || !frm.fields_dict || !frm.fields_dict[table_field]) return;
+        const grid = frm.fields_dict[table_field].grid;
+        if (!grid) return;
+
+        const is_editable = (frm.doc.docstatus === 0) && !frm.fields_dict[table_field].df.read_only;
+
+        const render_all_cells = () => {
+            if (!grid.grid_rows || !grid.grid_rows.length) return;
+            grid.grid_rows.forEach((grid_row, idx) => {
+                const row_data = grid_row.doc;
+                const row_elem = grid_row.row;
+                if (!row_data || !row_elem) return;
+
+                (field_configs || []).forEach(cfg => {
+                    const cell = row_elem.find(`.grid-static-col[data-fieldname="${cfg.fieldname}"]`);
+                    if (!cell.length) return;
+                    const current_val = row_data[cfg.fieldname];
+                    cell.empty().css({
+                        'display': 'flex',
+                        'align-items': 'center',
+                        'justify-content': 'center',
+                        'padding': '3px 4px',
+                        'gap': '4px'
+                    });
+
+                    if (current_val && String(current_val).trim()) {
+                        const badge_bg = cfg.badgeBg || '#ecfdf5';
+                        const badge_color = cfg.badgeColor || '#047857';
+                        const badge_border = cfg.badgeBorder || '#a7f3d0';
+                        const view_label = cfg.viewLabel || '📄 View Proof';
+                        const badge = $(`
+                            <div style="display:inline-flex; align-items:center; gap:4px; background:${badge_bg}; border:1px solid ${badge_border}; border-radius:6px; padding:2px 7px; font-size:11px; font-weight:700; color:${badge_color}; max-width:100%;">
+                                <span class="ap-grid-view-proof" style="cursor:pointer; white-space:nowrap;" title="Open in Audit Proofs Gallery">${view_label}</span>
+                                ${is_editable ? '<span class="ap-grid-replace-proof" style="cursor:pointer; color:#64748b; font-size:11px; padding-left:3px; border-left:1px solid #cbd5e1;" title="Replace File">↺</span>' : ''}
+                            </div>
+                        `);
+
+                        badge.find('.ap-grid-view-proof').on('click', function (e) {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            if (window.APReceiptGallery && typeof window.APReceiptGallery.show === 'function') {
+                                window.APReceiptGallery.show(frm, { active_index: idx });
+                            } else {
+                                window.open(current_val, '_blank');
+                            }
+                        });
+
+                        badge.find('.ap-grid-replace-proof').on('click', function (e) {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            new frappe.ui.FileUploader({
+                                doctype: frm.doctype,
+                                docname: frm.doc.name,
+                                folder: 'Home/Attachments',
+                                make_attachments_public: false,
+                                on_success(file_doc) {
+                                    frappe.model.set_value(row_data.doctype, row_data.name, cfg.fieldname, file_doc.file_url).then(() => {
+                                        setTimeout(render_all_cells, 120);
+                                    });
+                                }
+                            });
+                        });
+
+                        cell.append(badge);
+                    } else if (is_editable) {
+                        const add_label = cfg.addLabel || '📷 Add File';
+                        const add_btn = $(`
+                            <button type="button" class="btn btn-xs btn-default" style="font-size:11px; font-weight:600; padding:2px 8px; border-radius:6px; border:1px dashed #94a3b8; background:#f8fafc; color:#334155; white-space:nowrap;">
+                                ${add_label}
+                            </button>
+                        `);
+                        add_btn.on('click', function (e) {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            new frappe.ui.FileUploader({
+                                doctype: frm.doctype,
+                                docname: frm.doc.name,
+                                folder: 'Home/Attachments',
+                                make_attachments_public: false,
+                                on_success(file_doc) {
+                                    frappe.model.set_value(row_data.doctype, row_data.name, cfg.fieldname, file_doc.file_url).then(() => {
+                                        setTimeout(render_all_cells, 120);
+                                    });
+                                }
+                            });
+                        });
+                        cell.append(add_btn);
+                    } else {
+                        cell.append('<span style="color:#94a3b8; font-size:11px;">—</span>');
+                    }
+                });
+            });
+        };
+
+        setTimeout(render_all_cells, 150);
+        setTimeout(render_all_cells, 450);
+
+        if (!grid._ap_attach_btn_hooked) {
+            grid._ap_attach_btn_hooked = true;
+            const orig_refresh = grid.refresh;
+            grid.refresh = function () {
+                const res = orig_refresh.apply(this, arguments);
+                setTimeout(render_all_cells, 120);
+                return res;
+            };
+        }
+    };
+}

@@ -60,6 +60,11 @@ frappe.ui.form.on('AP Purchase Order', {
         update_dynamic_commercial_pills(frm);
         setup_dynamic_signatory_options(frm);
         load_po_advance_summary(frm);
+        if (window.APReceiptGallery && typeof window.APReceiptGallery.bindGridAttachButtons === 'function') {
+            window.APReceiptGallery.bindGridAttachButtons(frm, 'quotations', [
+                { fieldname: 'quotation_file', viewLabel: '📎 View Quote', addLabel: '📷 Add Quote', badgeBg: '#eff6ff', badgeColor: '#1d4ed8', badgeBorder: '#bfdbfe' }
+            ]);
+        }
         if (frm.is_new() && frm.doc.spoc_user && !frm.doc.spoc_department) {
             frm.trigger('spoc_user');
         }
