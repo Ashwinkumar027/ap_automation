@@ -176,8 +176,9 @@ frappe.ui.form.on('AP Purchase Order', {
             let disc = flt(row.discount_amount) || 0.0;
             let taxable = Math.max((qty * rate) - disc, 0.0);
 
-            let gst_rate_str = row.gst_rate || "18%";
-            let gst_pct = flt(gst_rate_str.replace("%", "").trim()) || 18.0;
+            let gst_rate_str = (row.gst_rate !== undefined && row.gst_rate !== null && String(row.gst_rate).trim() !== "") ? String(row.gst_rate) : "18%";
+            let cleaned_gst = gst_rate_str.replace("%", "").trim();
+            let gst_pct = (cleaned_gst === "" || isNaN(parseFloat(cleaned_gst))) ? 18.0 : flt(cleaned_gst);
             let gst_val = taxable * (gst_pct / 100.0);
 
             row.taxable_amount = taxable;
