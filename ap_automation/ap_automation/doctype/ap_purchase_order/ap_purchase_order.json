@@ -161,14 +161,16 @@
    "in_list_view": 1,
    "label": "Vendor / Supplier Master",
    "options": "Supplier",
-   "reqd": 1
+   "reqd": 1,
+   "in_standard_filter": 1
   },
   {
    "fieldname": "vendor_name",
    "fieldtype": "Data",
    "in_list_view": 1,
    "label": "Vendor Registered Trade Name",
-   "read_only": 1
+   "read_only": 1,
+   "in_standard_filter": 1
   },
   {
    "fieldname": "vendor_registered_address",

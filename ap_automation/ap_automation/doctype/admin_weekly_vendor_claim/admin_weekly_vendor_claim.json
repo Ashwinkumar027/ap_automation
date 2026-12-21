@@ -13,6 +13,7 @@
   "claim_title",
   "week_period",
   "prepared_by",
+  "vendors_summary",
   "cb_header",
   "status",
   "total_lines",
@@ -93,6 +94,14 @@
    "fieldtype": "Link",
    "label": "Prepared By",
    "options": "User"
+  },
+  {
+   "fieldname": "vendors_summary",
+   "fieldtype": "Data",
+   "label": "Vendor Name",
+   "read_only": 1,
+   "in_standard_filter": 1,
+   "description": "Auto-populated list of vendors in this weekly batch for quick search & filtering"
   },
   {
    "fieldname": "cb_header",

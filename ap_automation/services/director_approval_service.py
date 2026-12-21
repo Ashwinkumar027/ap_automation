@@ -211,6 +211,12 @@ def reject_accounts_director(
     if return_to == "Accounts L1":
         doc.status = "Submitted"
         doc.workflow_state = "Returned to Accounts L1 by Accounts Director"
+    elif return_to == "Admin L2":
+        doc.status = "Pending Admin L2"
+        doc.workflow_state = "Returned to Admin L2 by Accounts Director"
+    elif return_to == "Admin L1":
+        doc.status = "Pending Admin L1"
+        doc.workflow_state = "Returned to Admin L1 by Accounts Director"
     else:
         doc.status = "Rejected"
         doc.workflow_state = "Returned to Reception by Accounts Director"

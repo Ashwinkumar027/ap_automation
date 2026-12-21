@@ -360,6 +360,11 @@ window.APReceiptGallery = {
                             custom_ledger_name: row.custom_ledger_name || '',
                             description: row.description || row.remarks || row.particulars || row.discrepancy_remarks || '',
                             amount: amt,
+                            taxable_value: parseFloat(row.base_amount || 0.0),
+                            tds_rate: parseFloat(row.tds_rate || 0.0),
+                            tds_amount: parseFloat(row.tds_amount || 0.0),
+                            gst_rate: String(row.gst_rate || ''),
+                            gst_amount: parseFloat(row.gst_amount || 0.0),
                             date: dt,
                             bill_no: b_no,
                             file_url: clean_url,
@@ -740,6 +745,11 @@ window.APReceiptGallery = {
                 custom_ledger_name: att.custom_ledger_name || '',
                 description: att.description || att.remarks || att.particulars || att.discrepancy_remarks || '',
                 amount: parseFloat(att.amount || att.total_invoice_amount || att.base_amount || 0.0),
+                taxable_value: parseFloat(att.taxable_value || att.base_amount || 0.0),
+                tds_rate: parseFloat(att.tds_rate || 0.0),
+                tds_amount: parseFloat(att.tds_amount || 0.0),
+                gst_rate: String(att.gst_rate || ''),
+                gst_amount: parseFloat(att.gst_amount || 0.0),
                 date: att.date || att.invoice_date || att.bill_date || att.expense_date || '',
                 bill_no: att.bill_no || att.invoice_number || att.bill_number || '',
                 file_url: raw_url,
@@ -792,6 +802,11 @@ window.APReceiptGallery = {
                     custom_ledger_name: att.custom_ledger_name || '',
                     description: att.description,
                     amount: att.amount,
+                    taxable_value: att.taxable_value || 0.0,
+                    tds_rate: att.tds_rate || 0.0,
+                    tds_amount: att.tds_amount || 0.0,
+                    gst_rate: att.gst_rate || '',
+                    gst_amount: att.gst_amount || 0.0,
                     date: att.date,
                     bill_no: att.bill_no,
                     proofs: []
@@ -1147,7 +1162,7 @@ window.APReceiptGallery = {
             const is_vendor_claim = (frm_dt === 'Admin Weekly Vendor Claim' || frm_dt === 'Vendor Invoice Claim');
             const is_event_doc = ['Event Master', 'Event Advance Request', 'Event Expense Claim', 'Event Settlement'].includes(frm_dt);
             const is_event_claim = (frm_dt === 'Event Expense Claim');
-            const show_edit_head = is_batch_audit || !is_event_doc;
+            const show_edit_head = (is_batch_audit || !is_event_doc) && !is_vendor_claim;
             const show_edit_type = !is_batch_audit && !is_event_aggregated && (!is_event_doc || is_event_claim);
             const show_replace_receipt = !is_batch_audit && !is_event_aggregated && (!is_event_doc || (frm.doc && frm.doc.docstatus === 0));
             const dynamic_category_label = is_vendor_claim ? 'Vendor Category' : (is_event_claim ? 'Expense Category' : 'Expense Type');
@@ -1205,6 +1220,27 @@ window.APReceiptGallery = {
                             <button type="button" class="btn btn-xs btn-default ap-btn-edit-head" title="Edit Expenses of Head" style="font-size: 10px; font-weight: 700; color: #1d4ed8; padding: 1px 6px; border: 1px solid #bfdbfe; background: #ffffff; border-radius: 4px; cursor: pointer;">
                                 ✏️ Edit
                             </button>
+                        </div>
+                        ` : ''}
+
+                        <!-- Vendor Claim Tax & TDS Audit Pills (Point 4: Replaces Expense Head) -->
+                        ${is_vendor_claim ? `
+                        <div class="ap-vendor-tax-pills" style="display: inline-flex; flex-wrap: wrap; align-items: center; gap: 5px;">
+                            <span style="display: inline-flex; align-items: center; background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 5px; padding: 2px 7px; font-size: 10.5px; font-weight: 700; color: #1e40af;">
+                                Taxable: ₹ ${self.formatINR(active_group.taxable_value || 0)}
+                            </span>
+                            <span style="display: inline-flex; align-items: center; background: #fef3c7; border: 1px solid #fde68a; border-radius: 5px; padding: 2px 7px; font-size: 10.5px; font-weight: 700; color: #92400e;">
+                                TDS %: ${parseFloat(active_group.tds_rate || 0).toFixed(2)}%
+                            </span>
+                            <span style="display: inline-flex; align-items: center; background: #fef2f2; border: 1px solid #fecaca; border-radius: 5px; padding: 2px 7px; font-size: 10.5px; font-weight: 700; color: #b91c1c;">
+                                TDS Amt: ₹ ${self.formatINR(active_group.tds_amount || 0)}
+                            </span>
+                            <span style="display: inline-flex; align-items: center; background: #ecfdf5; border: 1px solid #a7f3d0; border-radius: 5px; padding: 2px 7px; font-size: 10.5px; font-weight: 700; color: #065f46;">
+                                GST %: ${active_group.gst_rate || '0%'}
+                            </span>
+                            <span style="display: inline-flex; align-items: center; background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 5px; padding: 2px 7px; font-size: 10.5px; font-weight: 700; color: #166534;">
+                                GST Amt: ₹ ${self.formatINR(active_group.gst_amount || 0)}
+                            </span>
                         </div>
                         ` : ''}
 
@@ -1490,7 +1526,7 @@ window.APReceiptGallery = {
             apply_zoom();
         });
 
-        $main_content.on('wheel', '.ap-image-viewport', function (e) {
+        $main_content.on('wheel', '.ap-image-viewport, .ap-pdf-viewport', function (e) {
             e.preventDefault();
             if (e.originalEvent.deltaY < 0) {
                 zoom_level = Math.min(4.0, Math.round((zoom_level + 0.2) * 100) / 100);

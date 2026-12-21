@@ -1124,7 +1124,7 @@ function open_rejection_reason_dialog(frm, role_title, callback) {
             fieldname: 'return_to',
             fieldtype: 'Select',
             label: __('Return Destination'),
-            options: 'Accounts L1\nReception (Front Desk)',
+            options: 'Accounts L1\nAdmin L2\nAdmin L1\nReception (Front Desk)',
             default: 'Accounts L1',
             reqd: 1
         });

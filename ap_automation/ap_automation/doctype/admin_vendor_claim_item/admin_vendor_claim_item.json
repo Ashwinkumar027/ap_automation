@@ -13,6 +13,8 @@
   "company",
   "invoice_number",
   "invoice_date",
+  "company_voucher_no",
+  "company_voucher_date",
   "receipt_attachment",
   "po_type",
   "purchase_order",
@@ -31,6 +33,8 @@
   "tds_section",
   "tds_rate",
   "tds_amount",
+  "advance_amount",
+  "adjustment_amount",
   "amount",
   "line_status",
   "discrepancy_remarks",
@@ -56,10 +60,12 @@
    "columns": 2,
    "fieldname": "service_type",
    "fieldtype": "Link",
-   "in_list_view": 1,
+   "in_list_view": 0,
    "label": "Service Type",
    "options": "AP Service Type Master",
-   "ignore_user_permissions": 1
+   "ignore_user_permissions": 1,
+   "hidden": 1,
+   "reqd": 0
   },
   {
    "columns": 2,
@@ -102,6 +108,20 @@
    "fieldtype": "Date",
    "in_list_view": 1,
    "label": "Invoice Date"
+  },
+  {
+   "fieldname": "company_voucher_no",
+   "fieldtype": "Data",
+   "label": "Company Voucher #",
+   "in_list_view": 1,
+   "columns": 2
+  },
+  {
+   "fieldname": "company_voucher_date",
+   "fieldtype": "Date",
+   "label": "Company Voucher Date",
+   "in_list_view": 1,
+   "columns": 2
   },
   {
    "columns": 2,
@@ -250,6 +270,22 @@
    "in_list_view": 1,
    "label": "Deducted TDS (INR)",
    "read_only": 1
+  },
+  {
+   "fieldname": "advance_amount",
+   "fieldtype": "Currency",
+   "label": "Advance (\u20b9)",
+   "default": "0",
+   "in_list_view": 1,
+   "columns": 1
+  },
+  {
+   "fieldname": "adjustment_amount",
+   "fieldtype": "Currency",
+   "label": "Adjustment (\u20b9)",
+   "default": "0",
+   "in_list_view": 1,
+   "columns": 1
   },
   {
    "columns": 2,

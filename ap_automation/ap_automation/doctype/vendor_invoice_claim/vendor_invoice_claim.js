@@ -201,6 +201,21 @@ frappe.ui.form.on("Vendor Invoice Claim", {
             return { filters: { is_active: 1 } };
         });
 
+        if (window.APExpenseTypeManager) {
+            window.APExpenseTypeManager.refreshGridOptions(frm, 'items', 'vendor_category', 'Vendor Invoices');
+        }
+        if (!frm.is_new()) {
+            frm.add_custom_button(__('All Files (Bills + Bank Folders)'), function () {
+                window.open('/api/method/ap_automation.services.attachment_service.download_all_claim_attachments_zip?doctype=' + encodeURIComponent(frm.doctype) + '&docname=' + encodeURIComponent(frm.doc.name) + '&folder_filter=all', '_blank');
+            }, __('Download Files'));
+            frm.add_custom_button(__('Bills Folder Only'), function () {
+                window.open('/api/method/ap_automation.services.attachment_service.download_all_claim_attachments_zip?doctype=' + encodeURIComponent(frm.doctype) + '&docname=' + encodeURIComponent(frm.doc.name) + '&folder_filter=bills', '_blank');
+            }, __('Download Files'));
+            frm.add_custom_button(__('Bank Details Folder Only'), function () {
+                window.open('/api/method/ap_automation.services.attachment_service.download_all_claim_attachments_zip?doctype=' + encodeURIComponent(frm.doctype) + '&docname=' + encodeURIComponent(frm.doc.name) + '&folder_filter=bank_details', '_blank');
+            }, __('Download Files'));
+        }
+
         // Render dynamic approval action buttons based on current lifecycle stage & RBAC
         render_vendor_claim_approval_buttons(frm);
 
@@ -1127,9 +1142,21 @@ function jump_to_and_highlight_field(frm, fieldname) {
 // REJECTION & DISPUTE MODAL: NEVER SILENT
 // --------------------------------------------------------------------------------------
 function open_vendor_dispute_modal(frm) {
+    let is_l2_stage = (frm.doc.status === 'Pending Accounts L2 Approval');
+    let disp_fields = [];
+    if (is_l2_stage) {
+        disp_fields.push({
+            fieldname: 'return_to',
+            fieldtype: 'Select',
+            label: __('Return Destination'),
+            options: 'Accounts L1\nDisputed (Return to Submitter)',
+            default: 'Accounts L1',
+            reqd: 1
+        });
+    }
     let d = new frappe.ui.Dialog({
         title: __(' Flag Claim as Disputed / Rejected'),
-        fields: [
+        fields: disp_fields.concat([
             {
                 fieldname: 'reason_code',
                 fieldtype: 'Select',
@@ -1157,7 +1184,7 @@ function open_vendor_dispute_modal(frm) {
                 description: __('State forensic reason for rejection. This is logged to the official Error Log & Audit Trail.'),
                 reqd: 1
             }
-        ],
+        ]),
         primary_action_label: __('Submit Dispute'),
         primary_action(values) {
             if (!values.remarks || values.remarks.trim().length < 10) {
@@ -1175,7 +1202,8 @@ function open_vendor_dispute_modal(frm) {
                 args: {
                     docname: frm.doc.name,
                     reason_code: values.reason_code,
-                    remarks: values.remarks.trim()
+                    remarks: values.remarks.trim(),
+                    return_to: values.return_to || ''
                 },
                 freeze: true,
                 freeze_message: __('Logging forensic dispute audit...'),
@@ -1966,6 +1994,7 @@ function calculate_vendor_totals(frm) {
             tot_bill += flt(row.total_invoice_amount);
             tot_tds += flt(row.tds_amount);
             tot_adv += flt(row.advance_deducted);
+            tot_adj += flt(row.adjustment_amount);
             tot_ret += flt(row.retention_hold_amount);
             tot_net += flt(row.amount);
         });
@@ -2005,7 +2034,7 @@ function calculate_vendor_totals(frm) {
             }
         }
 
-        tot_net = round_currency(Math.max(tot_bill - tot_tds - tot_adv - tot_ret, 0.0));
+        tot_net = round_currency(Math.max(tot_bill - tot_tds - tot_adv - tot_adj - tot_ret, 0.0));
 
         frm.set_value("total_lines", frm.doc.items.length);
         frm.set_value("base_amount", round_currency(tot_base));
@@ -2160,8 +2189,9 @@ function calculate_vendor_row_totals(frm, cdt, cdn) {
     }
     let tds = round_currency(base * (tds_rate / 100.0));
     let advance = flt(row.advance_deducted);
+    let adjustment = flt(row.adjustment_amount);
     let retention = flt(row.retention_hold_amount);
-    let net = Math.max(round_currency(total - advance - tds - retention), 0.0);
+    let net = Math.max(round_currency(total - advance - adjustment - tds - retention), 0.0);
 
     frappe.model.set_value(cdt, cdn, "cgst_amount", cgst_amount);
     frappe.model.set_value(cdt, cdn, "sgst_amount", sgst_amount);
@@ -2422,7 +2452,15 @@ frappe.ui.form.on("Vendor Invoice Item", {
     tds_section: function(frm, cdt, cdn) {
         calculate_vendor_row_totals(frm, cdt, cdn);
     },
+    vendor_category: function(frm, cdt, cdn) {
+        if (window.APExpenseTypeManager) {
+            window.APExpenseTypeManager.handleGridAddPrompt(frm, cdt, cdn, 'vendor_category', 'Vendor Invoices');
+        }
+    },
     advance_deducted: function(frm, cdt, cdn) {
+        calculate_vendor_row_totals(frm, cdt, cdn);
+    },
+    adjustment_amount: function(frm, cdt, cdn) {
         calculate_vendor_row_totals(frm, cdt, cdn);
     },
     retention_hold_amount: function(frm, cdt, cdn) {
