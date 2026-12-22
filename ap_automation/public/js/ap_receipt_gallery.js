@@ -2418,6 +2418,20 @@ if (window.APReceiptGallery) {
     const style = document.createElement('style');
     style.id = 'ap-mobile-custom-actions-css';
     style.textContent = `
+
+        /* Hide confusing Frappe default Submit button on AP forms only (Save stays visible) */
+        [data-page-route="Form/Vendor Invoice Claim"] .page-head .page-actions .primary-action[data-label="Submit"],
+        [data-page-route="Form/Admin Weekly Vendor Claim"] .page-head .page-actions .primary-action[data-label="Submit"],
+        [data-page-route="Form/Employee Reimbursement Claim"] .page-head .page-actions .primary-action[data-label="Submit"],
+        [data-page-route="Form/Pre Travel Request"] .page-head .page-actions .primary-action[data-label="Submit"],
+        [data-page-route="Form/Petty Cash Entry"] .page-head .page-actions .primary-action[data-label="Submit"],
+        [data-page-route="Form/AP Purchase Order"] .page-head .page-actions .primary-action[data-label="Submit"],
+        [data-page-route="Form/Weekly Accounts Audit Batch"] .page-head .page-actions .primary-action[data-label="Submit"],
+        [data-page-route="Form/Weekly Vendor Payment Batch"] .page-head .page-actions .primary-action[data-label="Submit"],
+        [data-page-route="Form/Event Master"] .page-head .page-actions .primary-action[data-label="Submit"],
+        [data-page-route="Form/Event Advance Request"] .page-head .page-actions .primary-action[data-label="Submit"],
+        [data-page-route="Form/Event Expense Claim"] .page-head .page-actions .primary-action[data-label="Submit"],
+        [data-page-route="Form/Event Settlement"] .page-head .page-actions .primary-action[data-label="Submit"] { display: none !important; }
         @media (max-width: 991px) {
             .page-head {
                 height: auto !important;
