@@ -2435,10 +2435,15 @@ if (window.APReceiptGallery) {
     style.textContent = `
         .ap-mobile-action-dock { display: none; }
         @media (max-width: 991px) {
-            html, body, .page-body, .layout-main-section, .form-page {
+            html, body {
                 overflow-y: auto !important;
+                overflow-x: clip !important;
+                height: auto !important;
                 -webkit-overflow-scrolling: touch !important;
-                touch-action: pan-y !important;
+            }
+            .page-body, .layout-main-section, .form-page, .form-layout {
+                overflow-y: visible !important;
+                height: auto !important;
             }
             .ap-stepper-container, .form-grid-container {
                 touch-action: pan-x pan-y !important;
@@ -2520,6 +2525,11 @@ if (window.APReceiptGallery) {
     };
 
     const render_mobile_dock = () => {
+        if (!$('.modal.show:visible').length) {
+            document.body.classList.remove('modal-open', 'no-scroll');
+            document.documentElement.style.overflowY = '';
+            document.body.style.overflowY = '';
+        }
         if (!window.cur_frm || !cur_frm.$wrapper || !AP_DOCTYPES.has(cur_frm.doctype)) return;
         const frm = cur_frm;
         const $layout = frm.$wrapper.find('.form-layout').first();

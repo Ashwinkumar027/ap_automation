@@ -888,10 +888,15 @@ body[data-route^="Form/"] .page-container.ap-no-form-sidebar .form-dashboard {
 
 /* Global Mobile Scroll & Compact Banner Fix */
 @media (max-width: 991px) {
-    html, body, .page-body, .layout-main-section, .form-page {
+    html, body {
         overflow-y: auto !important;
+        overflow-x: clip !important;
+        height: auto !important;
         -webkit-overflow-scrolling: touch !important;
-        touch-action: pan-y !important;
+    }
+    .page-body, .layout-main-section, .form-page, .form-layout {
+        overflow-y: visible !important;
+        height: auto !important;
     }
     .ap-stepper-container, .form-grid-container {
         touch-action: pan-x pan-y !important;
