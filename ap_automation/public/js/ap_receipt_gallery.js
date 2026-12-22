@@ -2410,9 +2410,9 @@ if (window.APReceiptGallery) {
 
 // ======================================================================================
 // GLOBAL MOBILE ACTION BAR FIX FOR ALL AP AUTOMATION MODULES & ALL ROLES
-// Ensures every role's respective buttons (Submit, Approve, Reject, Audit Proofs, Excel,
-// ZIP, Reports & Exports, Actions) are directly visible in a clean 2-column mobile grid
-// without ever needing to tap the "..." menu, with unclipped dropdowns.
+// - Never covers the mobile sidebar (no z-index override on .page-head).
+// - Only expands into a 2-column button grid when .custom-actions actually has buttons
+//   (forms without custom buttons stay compact with zero blank space).
 // ======================================================================================
 (function inject_ap_mobile_action_bar_css() {
     const old_s = document.getElementById('ap-mobile-custom-actions-css');
@@ -2421,47 +2421,45 @@ if (window.APReceiptGallery) {
     style.id = 'ap-mobile-custom-actions-css';
     style.textContent = `
         @media (max-width: 991px) {
-            .page-head {
+            .page-head:has(.custom-actions .btn) {
                 height: auto !important;
                 position: relative !important;
                 overflow: visible !important;
-                z-index: 1025 !important;
-                padding: 8px 0 12px 0 !important;
+                padding: 6px 0 10px 0 !important;
                 border-bottom: 1px solid #e5e7eb !important;
             }
-            .page-head .container,
-            .page-head .page-head-content,
-            .page-head .page-head-content > .row,
-            .page-head .container > .flex {
+            .page-head:has(.custom-actions .btn) .page-head-content,
+            .page-head:has(.custom-actions .btn) .page-head-content > .row,
+            .page-head:has(.custom-actions .btn) .container > .flex {
                 height: auto !important;
                 min-height: 0 !important;
                 overflow: visible !important;
                 display: flex !important;
                 flex-direction: column !important;
                 align-items: stretch !important;
-                gap: 8px !important;
+                gap: 6px !important;
             }
-            .page-head .page-title {
+            .page-head:has(.custom-actions .btn) .page-title {
                 width: 100% !important;
                 max-width: 100% !important;
                 margin: 0 !important;
                 padding: 0 !important;
             }
-            .page-head .page-actions {
+            .page-head:has(.custom-actions .btn) .page-actions {
                 display: flex !important;
                 flex-direction: column !important;
                 align-items: stretch !important;
                 overflow: visible !important;
                 width: 100% !important;
                 margin: 0 !important;
-                padding: 8px 0 0 0 !important;
+                padding: 6px 0 0 0 !important;
                 border-top: 1px solid #f1f5f9 !important;
-                gap: 8px !important;
+                gap: 6px !important;
             }
-            .page-head .page-actions .custom-actions,
-            .page-head .page-actions .custom-actions.hidden-xs,
-            .page-head .page-actions .custom-actions.hidden-md,
-            .page-head .page-actions .custom-actions.d-none {
+            .page-head .page-actions .custom-actions:has(.btn),
+            .page-head .page-actions .custom-actions.hidden-xs:has(.btn),
+            .page-head .page-actions .custom-actions.hidden-md:has(.btn),
+            .page-head .page-actions .custom-actions.d-none:has(.btn) {
                 display: grid !important;
                 grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
                 gap: 8px !important;
@@ -2483,12 +2481,12 @@ if (window.APReceiptGallery) {
                 align-items: center !important;
                 justify-content: center !important;
                 width: 100% !important;
-                height: 36px !important;
-                font-size: 12.5px !important;
+                height: 34px !important;
+                font-size: 12px !important;
                 font-weight: 600 !important;
                 padding: 0 10px !important;
                 margin: 0 !important;
-                border-radius: 8px !important;
+                border-radius: 7px !important;
                 white-space: nowrap !important;
                 overflow: hidden !important;
                 text-overflow: ellipsis !important;
@@ -2499,12 +2497,12 @@ if (window.APReceiptGallery) {
                 left: 0 !important;
                 min-width: 210px !important;
                 max-width: 90vw !important;
-                z-index: 1050 !important;
+                z-index: 1005 !important;
                 margin-top: 4px !important;
                 box-shadow: 0 10px 25px rgba(15, 23, 42, 0.18) !important;
                 border-radius: 8px !important;
             }
-            .page-head .page-actions .standard-actions {
+            .page-head:has(.custom-actions .btn) .page-actions .standard-actions {
                 display: flex !important;
                 align-items: center !important;
                 justify-content: flex-end !important;
