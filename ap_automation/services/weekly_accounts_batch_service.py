@@ -1176,6 +1176,19 @@ def fetch_eligible_claims_for_batch(
     unique_employees = set()
 
     for it in batch.items:
+        # Refresh live claim amounts for existing items so batch never drifts from edited claims
+        if getattr(it, "voucher_no", None) and frappe.db.exists("Employee Reimbursement Claim", it.voucher_no):
+            live_cl = frappe.db.get_value(
+                "Employee Reimbursement Claim",
+                it.voucher_no,
+                ["total_claim_amount", "sanctioned_amount", "net_payable_amount"],
+                as_dict=True,
+            )
+            if live_cl:
+                it.claimed_amount = round(flt(live_cl.total_claim_amount), 2)
+                live_net = flt(live_cl.net_payable_amount if live_cl.net_payable_amount is not None else live_cl.sanctioned_amount)
+                if live_net >= 0:
+                    it.sanctioned_amount = round(live_net, 2)
         c_amt = flt(it.claimed_amount)
         s_amt = flt(it.sanctioned_amount or it.claimed_amount)
         total_claimed += c_amt

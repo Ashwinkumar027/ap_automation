@@ -218,6 +218,73 @@ class EmployeeReimbursementClaim(APDocument):
                         f"in status '{self.status}'."
                     )
 
+    def on_update(self):
+        """Auto-syncs edited claim amounts into any linked open Weekly Accounts Audit Batch."""
+        self._sync_open_weekly_audit_batches()
+
+    def _sync_open_weekly_audit_batches(self):
+        """Keeps open Weekly Accounts Audit Batch rows & header totals in sync whenever this claim is edited."""
+        if not getattr(self, "name", None):
+            return
+        try:
+            linked = frappe.db.sql(
+                """
+                SELECT it.name AS item_name, it.parent AS batch_name
+                FROM `tabWeekly Accounts Audit Item` it
+                JOIN `tabWeekly Accounts Audit Batch` b ON b.name = it.parent
+                WHERE it.voucher_no = %s
+                  AND IFNULL(b.status, '') NOT IN ('Paid', 'Closed', 'Cancelled')
+                """,
+                (self.name,),
+                as_dict=True,
+            )
+            if not linked:
+                return
+
+            new_claimed = round(flt(self.total_claim_amount), 2)
+            new_sanc = round(flt(self.net_payable_amount if self.net_payable_amount is not None else self.sanctioned_amount), 2)
+            affected_batches = set()
+
+            for row in linked:
+                frappe.db.set_value(
+                    "Weekly Accounts Audit Item",
+                    row.item_name,
+                    {
+                        "claimed_amount": new_claimed,
+                        "sanctioned_amount": new_sanc,
+                    },
+                    update_modified=False,
+                )
+                affected_batches.add(row.batch_name)
+
+            excluded_statuses = ("Disputed / Returned", "Returned to Employee", "Returned to Receptionist")
+            for batch_name in affected_batches:
+                all_items = frappe.get_all(
+                    "Weekly Accounts Audit Item",
+                    filters={"parent": batch_name},
+                    fields=["claimed_amount", "sanctioned_amount", "status"],
+                )
+                tot_claimed = round(sum(flt(r.claimed_amount) for r in all_items), 2)
+                tot_sanc = round(
+                    sum(
+                        flt(r.sanctioned_amount if r.sanctioned_amount is not None else r.claimed_amount)
+                        for r in all_items
+                        if r.status not in excluded_statuses
+                    ),
+                    2,
+                )
+                frappe.db.set_value(
+                    "Weekly Accounts Audit Batch",
+                    batch_name,
+                    {
+                        "total_claimed_amount": tot_claimed,
+                        "total_sanctioned_amount": tot_sanc,
+                    },
+                    update_modified=False,
+                )
+        except Exception as e:
+            frappe.log_error(f"Weekly batch auto-sync warning for {self.name}: {e}", "Weekly Batch Auto-Sync")
+
     def before_submit(self):
         """Pre-submission verification."""
         self.validate_category_and_pre_approvals()
@@ -620,8 +687,18 @@ class EmployeeReimbursementClaim(APDocument):
             total_spend = line_spend + self.per_diem_amount
 
         self.total_claim_amount = round(total_spend, 2)
-        is_pre_audit = getattr(self, "status", "Draft") in ("Draft", "Not Saved", "Returned to Employee", "Pending Employee Resubmission", "Pending Manager Approval", "Pending Receptionist Verification", "Pending Admin L1 Review", "Pending Admin L2 Sign-Off", None)
-        if is_pre_audit or not getattr(self, "sanctioned_amount", None) or flt(self.sanctioned_amount) <= 0:
+        cur_status = getattr(self, "status", "Draft")
+        is_pre_audit = cur_status in (
+            "Draft", "Not Saved", "Returned to Employee", "Returned for Correction",
+            "Pending Employee Resubmission", "Pending Manager", "Pending Manager Approval",
+            "Pending Receptionist", "Pending Receptionist Verification",
+            "Pending Admin L1", "Pending Admin L1 Review",
+            "Pending Admin L2", "Pending Admin L2 Sign-Off",
+            "Admin L2 Approved", "Queued in Admin Batch", None,
+        )
+        cur_sanc = flt(getattr(self, "sanctioned_amount", 0.0) or 0.0)
+        # Keep sanctioned_amount synced with total_claim_amount whenever pre-audit, unset, or stale (> total_claim_amount)
+        if is_pre_audit or cur_sanc <= 0 or cur_sanc > self.total_claim_amount:
             self.sanctioned_amount = self.total_claim_amount
         advance = flt(getattr(self, "advance_amount", 0.0) or 0.0)
         self.net_payable_amount = max(round(flt(self.sanctioned_amount) - advance, 2), 0.0)
