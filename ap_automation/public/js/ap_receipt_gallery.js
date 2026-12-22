@@ -2409,109 +2409,216 @@ if (window.APReceiptGallery) {
 }
 
 // ======================================================================================
-// GLOBAL MOBILE ACTION BAR FIX FOR ALL AP AUTOMATION MODULES & ALL ROLES
-// - Never covers the mobile sidebar (no z-index override on .page-head).
-// - Only expands into a 2-column button grid when .custom-actions actually has buttons
-//   (forms without custom buttons stay compact with zero blank space).
+// GLOBAL MOBILE ACTION DOCK FOR ALL 15 AP AUTOMATION MODULES & ALL ROLES
+// - Leaves Frappe's native .page-head 100% untouched (Home sidebar, Search, Save intact).
+// - Renders a clean, app-grade Action Card at the top of the form body on mobile (<= 991px)
+//   mirroring every workflow & audit/export button registered for the current user's role.
+// - On New/unsaved forms with no primary actions, renders nothing (zero clutter).
 // ======================================================================================
-(function inject_ap_mobile_action_bar_css() {
-    const old_s = document.getElementById('ap-mobile-custom-actions-css');
-    if (old_s) old_s.remove();
+(function init_ap_mobile_action_dock() {
+    const AP_DOCTYPES = new Set([
+        'Vendor Invoice Claim', 'Admin Weekly Vendor Claim',
+        'Employee Reimbursement Claim', 'Pre Travel Request',
+        'Petty Cash Entry', 'AP Purchase Order',
+        'Vendor PO Request', 'Bank Account',
+        'Weekly Accounts Audit Batch', 'Weekly Vendor Payment Batch',
+        'Payment Batch', 'Event Master',
+        'Event Advance Request', 'Event Expense Claim',
+        'Event Settlement'
+    ]);
+
+    const old_css = document.getElementById('ap-mobile-custom-actions-css');
+    if (old_css) old_css.remove();
+
     const style = document.createElement('style');
     style.id = 'ap-mobile-custom-actions-css';
     style.textContent = `
+        .ap-mobile-action-dock { display: none; }
         @media (max-width: 991px) {
-            .page-head:has(.custom-actions .btn) {
-                height: auto !important;
-                position: relative !important;
-                overflow: visible !important;
-                padding: 6px 0 10px 0 !important;
-                border-bottom: 1px solid #e5e7eb !important;
+            .ap-mobile-action-dock {
+                display: block;
+                margin: 8px 0 12px 0;
+                padding: 10px 12px;
+                background: #ffffff;
+                border: 1px solid #e2e8f0;
+                border-radius: 12px;
+                box-shadow: 0 2px 8px rgba(15, 23, 42, 0.06);
             }
-            .page-head:has(.custom-actions .btn) .page-head-content,
-            .page-head:has(.custom-actions .btn) .page-head-content > .row,
-            .page-head:has(.custom-actions .btn) .container > .flex {
-                height: auto !important;
-                min-height: 0 !important;
-                overflow: visible !important;
-                display: flex !important;
-                flex-direction: column !important;
-                align-items: stretch !important;
-                gap: 6px !important;
+            .ap-mobile-dock-primary {
+                display: grid;
+                grid-template-columns: repeat(2, minmax(0, 1fr));
+                gap: 8px;
+                margin-bottom: 8px;
             }
-            .page-head:has(.custom-actions .btn) .page-title {
-                width: 100% !important;
-                max-width: 100% !important;
-                margin: 0 !important;
-                padding: 0 !important;
+            .ap-mobile-dock-primary.single-btn {
+                grid-template-columns: 1fr;
             }
-            .page-head:has(.custom-actions .btn) .page-actions {
-                display: flex !important;
-                flex-direction: column !important;
-                align-items: stretch !important;
-                overflow: visible !important;
-                width: 100% !important;
-                margin: 0 !important;
-                padding: 6px 0 0 0 !important;
-                border-top: 1px solid #f1f5f9 !important;
-                gap: 6px !important;
+            .ap-mobile-dock-primary:last-child {
+                margin-bottom: 0;
             }
-            .page-head .page-actions .custom-actions:has(.btn),
-            .page-head .page-actions .custom-actions.hidden-xs:has(.btn),
-            .page-head .page-actions .custom-actions.hidden-md:has(.btn),
-            .page-head .page-actions .custom-actions.d-none:has(.btn) {
-                display: grid !important;
-                grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
-                gap: 8px !important;
-                overflow: visible !important;
-                width: 100% !important;
-                margin: 0 !important;
-                padding: 0 !important;
+            .ap-mobile-dock-primary .ap-dock-btn {
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                width: 100%;
+                height: 38px;
+                padding: 0 12px;
+                border-radius: 8px;
+                font-size: 13px;
+                font-weight: 700;
+                border: 1px solid transparent;
+                cursor: pointer;
+                white-space: nowrap;
+                overflow: hidden;
+                text-overflow: ellipsis;
             }
-            .page-head .page-actions .custom-actions > .inner-group-button {
-                display: flex !important;
-                position: relative !important;
-                width: 100% !important;
-                margin: 0 !important;
-                padding: 0 !important;
+            .ap-mobile-dock-utils {
+                display: flex;
+                flex-wrap: wrap;
+                gap: 6px;
             }
-            .page-head .page-actions .custom-actions > .btn,
-            .page-head .page-actions .custom-actions > .inner-group-button > .btn {
-                display: flex !important;
-                align-items: center !important;
-                justify-content: center !important;
-                width: 100% !important;
-                height: 34px !important;
-                font-size: 12px !important;
-                font-weight: 600 !important;
-                padding: 0 10px !important;
-                margin: 0 !important;
-                border-radius: 7px !important;
-                white-space: nowrap !important;
-                overflow: hidden !important;
-                text-overflow: ellipsis !important;
+            .ap-mobile-dock-utils .ap-dock-pill {
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
+                gap: 4px;
+                height: 32px;
+                padding: 0 11px;
+                border-radius: 8px;
+                background: #f8fafc;
+                border: 1px solid #cbd5e1;
+                color: #1e293b;
+                font-size: 12px;
+                font-weight: 600;
+                cursor: pointer;
+                white-space: nowrap;
             }
-            .page-head .page-actions .custom-actions .inner-group-button .dropdown-menu {
-                position: absolute !important;
-                top: 100% !important;
-                left: 0 !important;
-                min-width: 210px !important;
-                max-width: 90vw !important;
-                z-index: 1005 !important;
-                margin-top: 4px !important;
-                box-shadow: 0 10px 25px rgba(15, 23, 42, 0.18) !important;
-                border-radius: 8px !important;
-            }
-            .page-head:has(.custom-actions .btn) .page-actions .standard-actions {
-                display: flex !important;
-                align-items: center !important;
-                justify-content: flex-end !important;
-                gap: 8px !important;
-                width: 100% !important;
-                margin: 0 !important;
-                padding: 0 !important;
+            .ap-mobile-dock-utils .ap-dock-pill:active {
+                background: #e2e8f0;
             }
         }
     `;
     document.head.appendChild(style);
+
+    const is_primary_workflow_label = (txt, $el) => {
+        if ($el.hasClass('btn-primary') || $el.hasClass('btn-success') || $el.hasClass('btn-danger')) return true;
+        return /(approve|reject|return|submit|resubmit|sanction|release|disburse|sign-off|audit|verify|forward|send back)/i.test(txt);
+    };
+
+    const render_mobile_dock = () => {
+        if (!window.cur_frm || !cur_frm.$wrapper || !AP_DOCTYPES.has(cur_frm.doctype)) return;
+        const frm = cur_frm;
+        const $layout = frm.$wrapper.find('.form-layout').first();
+        if (!$layout.length) return;
+
+        $layout.children('.ap-mobile-action-dock').remove();
+
+        // Keep brand-new unsaved creation screens 100% clean & uncluttered
+        if (frm.is_new()) return;
+
+        const $custom_actions = $(frm.page.wrapper).find('.page-actions .custom-actions').first();
+        if (!$custom_actions.length) return;
+
+        const primary_items = [];
+        const util_items = [];
+
+        $custom_actions.children().each(function () {
+            const $child = $(this);
+            if ($child.hasClass('hide') || $child.css('display') === 'none') return;
+
+            if ($child.hasClass('inner-group-button')) {
+                const grp_label = $child.children('button').first().text().trim();
+                const $menu_links = $child.find('.dropdown-menu a, .dropdown-menu .dropdown-item');
+                if (!grp_label || !$menu_links.length) return;
+                util_items.push({ type: 'group', label: grp_label, $links: $menu_links });
+            } else if ($child.is('button, a.btn')) {
+                const lbl = $child.text().trim();
+                if (!lbl) return;
+                const item = {
+                    type: 'btn',
+                    label: lbl,
+                    $orig: $child,
+                    bg: $child.css('background-color'),
+                    color: $child.css('color'),
+                    border: $child.css('border-color'),
+                    cls: $child.attr('class') || ''
+                };
+                if (is_primary_workflow_label(lbl, $child)) {
+                    primary_items.push(item);
+                } else {
+                    util_items.push(item);
+                }
+            }
+        });
+
+        if (!primary_items.length && !util_items.length) return;
+
+        const $dock = $('<div class="ap-mobile-action-dock"></div>');
+
+        if (primary_items.length) {
+            const $row1 = $('<div class="ap-mobile-dock-primary"></div>');
+            if (primary_items.length === 1) $row1.addClass('single-btn');
+            primary_items.forEach(item => {
+                const $b = $('<button type="button" class="ap-dock-btn"></button>').text(item.label);
+                if (item.bg && item.bg !== 'rgba(0, 0, 0, 0)' && item.bg !== 'transparent') {
+                    $b.css({ 'background-color': item.bg, 'color': item.color || '#ffffff', 'border-color': item.border || item.bg });
+                } else if (/danger/i.test(item.cls) || /reject|return/i.test(item.label)) {
+                    $b.css({ 'background-color': '#dc2626', 'color': '#ffffff' });
+                } else {
+                    $b.css({ 'background-color': '#2563eb', 'color': '#ffffff' });
+                }
+                $b.on('click', (e) => {
+                    e.preventDefault();
+                    item.$orig.trigger('click');
+                });
+                $row1.append($b);
+            });
+            $dock.append($row1);
+        }
+
+        if (util_items.length) {
+            const $row2 = $('<div class="ap-mobile-dock-utils"></div>');
+            util_items.forEach(item => {
+                if (item.type === 'btn') {
+                    const $p = $('<button type="button" class="ap-dock-pill"></button>').text(item.label);
+                    $p.on('click', (e) => {
+                        e.preventDefault();
+                        item.$orig.trigger('click');
+                    });
+                    $row2.append($p);
+                } else if (item.type === 'group') {
+                    const $p = $('<button type="button" class="ap-dock-pill"></button>').html(`${frappe.utils.escape_html(item.label)} <span style="opacity:0.65;">▾</span>`);
+                    $p.on('click', (e) => {
+                        e.preventDefault();
+                        const d = new frappe.ui.Dialog({ title: __(item.label) });
+                        const $list = $('<div style="display:flex; flex-direction:column; gap:8px; padding:4px 0;"></div>');
+                        item.$links.each(function () {
+                            const $lnk = $(this);
+                            const ltxt = $lnk.text().trim();
+                            if (!ltxt) return;
+                            const $opt = $('<button type="button" class="btn btn-default" style="width:100%; text-align:left; font-weight:600; padding:10px 12px; border-radius:8px;"></button>').text(ltxt);
+                            $opt.on('click', () => {
+                                d.hide();
+                                $lnk.trigger('click');
+                            });
+                            $list.append($opt);
+                        });
+                        d.$body.append($list);
+                        d.show();
+                    });
+                    $row2.append($p);
+                }
+            });
+            $dock.append($row2);
+        }
+
+        $layout.prepend($dock);
+    };
+
+    $(document).off('form-refresh.ap_mobile_dock page-change.ap_mobile_dock')
+        .on('form-refresh.ap_mobile_dock page-change.ap_mobile_dock', function () {
+            setTimeout(render_mobile_dock, 150);
+            setTimeout(render_mobile_dock, 550);
+        });
+    setTimeout(render_mobile_dock, 400);
 })();
