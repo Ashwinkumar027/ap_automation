@@ -1285,13 +1285,26 @@ const REQUIRED_GRID_COLUMNS = [
     { fieldname: 'urgency_reason', columns: 2 }
 ];
 
+function _is_accounts_voucher_role() {
+    return (
+        frappe.session.user === 'Administrator' ||
+        frappe.user.has_role(['Accounts L1 Auditor', 'Accounts User', 'Accounts Manager', 'Accounts Director', 'AP Director', 'System Manager'])
+    );
+}
+
 function enforce_default_grid_columns(frm) {
     const child = "Admin Vendor Claim Item";
+    const _show_cv = _is_accounts_voucher_role();
+    const _active_cols = _show_cv
+        ? REQUIRED_GRID_COLUMNS
+        : REQUIRED_GRID_COLUMNS.filter(c => c.fieldname !== 'company_voucher_no' && c.fieldname !== 'company_voucher_date');
     const settings = frappe.get_user_settings(frm.doctype, "GridView") || {};
 
-    // 1. Force update user settings if empty or has fewer than all required columns
-    if (!settings[child] || settings[child].length < REQUIRED_GRID_COLUMNS.length) {
-        settings[child] = REQUIRED_GRID_COLUMNS.map(col => ({
+    // 1. Force update user settings if column list differs for current role
+    const _cur_names = (settings[child] || []).map(c => c.fieldname).join(',');
+    const _req_names = _active_cols.map(c => c.fieldname).join(',');
+    if (_cur_names !== _req_names) {
+        settings[child] = _active_cols.map(col => ({
             fieldname: col.fieldname,
             columns: col.columns,
             sticky: 0
@@ -1306,10 +1319,15 @@ function enforce_default_grid_columns(frm) {
     if (!frm.fields_dict['vendor_lines'] || !frm.fields_dict['vendor_lines'].grid) return;
     const grid = frm.fields_dict['vendor_lines'].grid;
 
-    // 2. Ensure required docfields stay visible (except intentionally hidden company) and bank_proof_attachment is editable
+    // 2. Ensure required docfields stay visible (except company, service_type, and Accounts-only company_voucher fields for non-Accounts)
     if (grid.docfields) {
         grid.docfields.forEach(df => {
-            if (df.fieldname === 'company') {
+            if (df.fieldname === 'company' || df.fieldname === 'service_type') {
+                df.in_list_view = 0;
+                df.hidden = 1;
+                return;
+            }
+            if (!_show_cv && (df.fieldname === 'company_voucher_no' || df.fieldname === 'company_voucher_date')) {
                 df.in_list_view = 0;
                 df.hidden = 1;
                 return;
@@ -1323,7 +1341,7 @@ function enforce_default_grid_columns(frm) {
     }
 
     // 3. Rebuild visible columns if mismatched
-    if (!grid.visible_columns || grid.visible_columns.length !== REQUIRED_GRID_COLUMNS.length) {
+    if (!grid.visible_columns || grid.visible_columns.length !== _active_cols.length) {
         grid.visible_columns = [];
         grid.user_defined_columns = [];
         grid.setup_visible_columns();

@@ -141,6 +141,8 @@ def _build_attachment_entry(
     tds_amount: float = 0.0,
     gst_rate: str = "",
     gst_amount: float = 0.0,
+    company_voucher_no: str = "",
+    company_voucher_date: str = "",
 ) -> Dict[str, Any]:
     """Builds a normalized attachment dictionary matching APReceiptGallery expectations."""
     clean_url = file_url.strip()
@@ -177,6 +179,8 @@ def _build_attachment_entry(
         "tds_amount": float(tds_amount or 0.0),
         "gst_rate": str(gst_rate or ""),
         "gst_amount": float(gst_amount or 0.0),
+        "company_voucher_no": str(company_voucher_no or ""),
+        "company_voucher_date": str(company_voucher_date or ""),
         "is_image": ext in IMAGE_EXTENSIONS,
         "is_pdf": ext == ".pdf",
         "extension": ext,
@@ -383,6 +387,8 @@ def get_all_claim_attachments(doctype: str, docname: str) -> List[Dict[str, Any]
             r_tds_amt = float(getattr(row, "tds_amount", 0.0) or 0.0)
             r_gst_rate = str(getattr(row, "gst_rate", "") or "")
             r_gst_amt = float(getattr(row, "gst_amount", 0.0) or 0.0)
+            r_cv_no = str(getattr(row, "company_voucher_no", "") or "")
+            r_cv_dt = str(getattr(row, "company_voucher_date", "") or "")
             for f_url, p_type, p_label, p_merch, p_cat in generic_slots:
                 if f_url and isinstance(f_url, str) and f_url.strip():
                     attachments.append(_build_attachment_entry(
@@ -394,6 +400,7 @@ def get_all_claim_attachments(doctype: str, docname: str) -> List[Dict[str, Any]
                         bill_no=r_bill, file_url=f_url,
                         taxable_value=r_taxable, tds_rate=r_tds_rate, tds_amount=r_tds_amt,
                         gst_rate=r_gst_rate, gst_amount=r_gst_amt,
+                        company_voucher_no=r_cv_no, company_voucher_date=r_cv_dt,
                     ))
 
     # 4. Scan Parent-Level Direct Attachment Fields
@@ -1331,3 +1338,67 @@ def _sync_vendor_category_select_options():
             frappe.clear_cache(doctype=dt)
     except Exception:
         pass
+
+
+@frappe.whitelist()
+def update_claim_row_company_voucher(
+    doctype: str,
+    docname: str,
+    row_idx: int,
+    company_voucher_no: str = "",
+    company_voucher_date: str = "",
+) -> Dict[str, Any]:
+    """
+    Allows Accounts L1 & Accounts Director to set/update Company Voucher # and Date
+    on a Vendor Invoice Claim or Admin Weekly Vendor Claim row directly from Audit Proofs.
+    """
+    user = frappe.session.user
+    roles = set(frappe.get_roles(user))
+    allowed_roles = {
+        "Accounts L1 Auditor",
+        "Accounts User",
+        "Accounts Manager",
+        "Accounts Director",
+        "AP Director",
+        "System Manager",
+    }
+    if user != "Administrator" and not (roles & allowed_roles):
+        frappe.throw(
+            _("Only Accounts L1 and Accounts Director can edit Company Voucher # and Company Voucher Date."),
+            frappe.PermissionError,
+        )
+
+    if doctype not in ("Vendor Invoice Claim", "Admin Weekly Vendor Claim"):
+        frappe.throw(_("Company Voucher # is only supported on Vendor Invoice Claim and Admin Weekly Vendor Claim."))
+
+    row_idx = int(row_idx)
+    doc = frappe.get_doc(doctype, docname)
+    table_field = "items" if doctype == "Vendor Invoice Claim" else "vendor_lines"
+    rows = getattr(doc, table_field, None) or []
+
+    target_row = next((r for r in rows if getattr(r, "idx", 0) == row_idx), None)
+    if not target_row and 0 <= row_idx - 1 < len(rows):
+        target_row = rows[row_idx - 1]
+    if not target_row:
+        frappe.throw(_(f"Row #{row_idx} not found on {doctype} #{docname}."))
+
+    clean_no = (company_voucher_no or "").strip()
+    clean_dt = (company_voucher_date or "").strip() or None
+
+    frappe.db.set_value(
+        target_row.doctype,
+        target_row.name,
+        {
+            "company_voucher_no": clean_no,
+            "company_voucher_date": clean_dt,
+        },
+        update_modified=True,
+    )
+    frappe.db.commit()
+
+    return {
+        "status": "SUCCESS",
+        "row_idx": row_idx,
+        "company_voucher_no": clean_no,
+        "company_voucher_date": str(clean_dt or ""),
+    }

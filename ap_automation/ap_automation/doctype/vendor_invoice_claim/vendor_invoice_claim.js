@@ -224,6 +224,24 @@ frappe.ui.form.on("Vendor Invoice Claim", {
             ]);
         }
 
+        // Company Voucher # & Date: visible & editable ONLY for Accounts L1 & Accounts Director
+        const _can_see_company_voucher = (
+            frappe.session.user === 'Administrator' ||
+            frappe.user.has_role(['Accounts L1 Auditor', 'Accounts User', 'Accounts Manager', 'Accounts Director', 'AP Director', 'System Manager'])
+        );
+        if (frm.fields_dict.items && frm.fields_dict.items.grid) {
+            const _g = frm.fields_dict.items.grid;
+            ['company_voucher_no', 'company_voucher_date'].forEach(fn => {
+                _g.update_docfield_property(fn, 'hidden', _can_see_company_voucher ? 0 : 1);
+                _g.update_docfield_property(fn, 'in_list_view', _can_see_company_voucher ? 1 : 0);
+            });
+            if (!_can_see_company_voucher && _g.wrapper) {
+                setTimeout(() => {
+                    _g.wrapper.find('[data-fieldname="company_voucher_no"], [data-fieldname="company_voucher_date"]').hide();
+                }, 120);
+            }
+        }
+
         // Render dynamic approval action buttons based on current lifecycle stage & RBAC
         render_vendor_claim_approval_buttons(frm);
 

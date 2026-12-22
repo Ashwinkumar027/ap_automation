@@ -365,6 +365,8 @@ window.APReceiptGallery = {
                             tds_amount: parseFloat(row.tds_amount || 0.0),
                             gst_rate: String(row.gst_rate || ''),
                             gst_amount: parseFloat(row.gst_amount || 0.0),
+                            company_voucher_no: String(row.company_voucher_no || ''),
+                            company_voucher_date: String(row.company_voucher_date || ''),
                             date: dt,
                             bill_no: b_no,
                             file_url: clean_url,
@@ -794,6 +796,8 @@ window.APReceiptGallery = {
                 tds_amount: parseFloat(att.tds_amount || 0.0),
                 gst_rate: String(att.gst_rate || ''),
                 gst_amount: parseFloat(att.gst_amount || 0.0),
+                company_voucher_no: String(att.company_voucher_no || ''),
+                company_voucher_date: String(att.company_voucher_date || ''),
                 date: att.date || att.invoice_date || att.bill_date || att.expense_date || '',
                 bill_no: att.bill_no || att.invoice_number || att.bill_number || '',
                 file_url: raw_url,
@@ -851,6 +855,8 @@ window.APReceiptGallery = {
                     tds_amount: att.tds_amount || 0.0,
                     gst_rate: att.gst_rate || '',
                     gst_amount: att.gst_amount || 0.0,
+                    company_voucher_no: att.company_voucher_no || '',
+                    company_voucher_date: att.company_voucher_date || '',
                     date: att.date,
                     bill_no: att.bill_no,
                     proofs: []
@@ -1285,6 +1291,13 @@ window.APReceiptGallery = {
                             <span style="display: inline-flex; align-items: center; background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 5px; padding: 2px 7px; font-size: 10.5px; font-weight: 700; color: #166534;">
                                 GST Amt: ₹ ${self.formatINR(active_group.gst_amount || 0)}
                             </span>
+                            <span class="ap-company-voucher-pill" style="display: inline-flex; align-items: center; gap: 5px; background: #f5f3ff; border: 1px solid #ddd6fe; border-radius: 5px; padding: 2px 7px; font-size: 10.5px; font-weight: 700; color: #5b21b6;">
+                                📝 Co. Voucher: <span class="ap-active-cv-text">${active_group.company_voucher_no ? active_group.company_voucher_no + (active_group.company_voucher_date ? ' (' + self.formatDate(active_group.company_voucher_date) + ')' : '') : 'Unassigned'}</span>
+                                ${(frappe.session.user === 'Administrator' || frappe.user.has_role(['Accounts L1 Auditor', 'Accounts User', 'Accounts Manager', 'Accounts Director', 'AP Director', 'System Manager'])) ? `
+                                <button type="button" class="btn btn-xs btn-default ap-btn-edit-company-voucher" title="Edit Company Voucher # & Date (Accounts Only)" style="font-size: 9.5px; font-weight: 700; color: #5b21b6; padding: 0px 5px; border: 1px solid #c4b5fd; background: #ffffff; border-radius: 4px; cursor: pointer;">
+                                    ✏️ Edit
+                                </button>` : ''}
+                            </span>
                         </div>
                         ` : ''}
 
@@ -1641,6 +1654,76 @@ window.APReceiptGallery = {
         });
 
         // In-Modal Expense Head Editor (Syncs Weekly Audit Batch or Standard Claim Row)
+        $main_content.off('click', '.ap-btn-edit-company-voucher').on('click', '.ap-btn-edit-company-voucher', function (e) {
+            e.preventDefault();
+            e.stopPropagation();
+            const active_group = groups[current_group_idx];
+            if (!active_group) return;
+            const cv_dialog = new frappe.ui.Dialog({
+                title: __('Company Voucher Details — Row #') + (active_group.row_idx || (current_group_idx + 1)),
+                fields: [
+                    {
+                        fieldname: 'company_voucher_no',
+                        fieldtype: 'Data',
+                        label: __('Company Voucher #'),
+                        default: active_group.company_voucher_no || ''
+                    },
+                    {
+                        fieldname: 'company_voucher_date',
+                        fieldtype: 'Date',
+                        label: __('Company Voucher Date'),
+                        default: active_group.company_voucher_date || ''
+                    }
+                ],
+                primary_action_label: __('Save Voucher Details'),
+                primary_action(vals) {
+                    const target_row_idx = active_group.row_idx || (current_group_idx + 1);
+                    const apply_local = () => {
+                        active_group.company_voucher_no = (vals.company_voucher_no || '').trim();
+                        active_group.company_voucher_date = vals.company_voucher_date || '';
+                        const disp = active_group.company_voucher_no
+                            ? active_group.company_voucher_no + (active_group.company_voucher_date ? ' (' + self.formatDate(active_group.company_voucher_date) + ')' : '')
+                            : 'Unassigned';
+                        $main_content.find('.ap-active-cv-text').text(disp);
+                        if (frm && frm.doc) {
+                            const tbl = frm.doctype === 'Vendor Invoice Claim' ? 'items' : 'vendor_lines';
+                            const rows = frm.doc[tbl] || [];
+                            const r = rows.find(x => x.idx === target_row_idx) || rows[target_row_idx - 1];
+                            if (r) {
+                                frappe.model.set_value(r.doctype, r.name, 'company_voucher_no', active_group.company_voucher_no);
+                                frappe.model.set_value(r.doctype, r.name, 'company_voucher_date', active_group.company_voucher_date);
+                            }
+                        }
+                    };
+                    if (frm && frm.is_new && frm.is_new()) {
+                        apply_local();
+                        cv_dialog.hide();
+                        frappe.show_alert({ message: __('Company Voucher details updated on row.'), indicator: 'green' });
+                        return;
+                    }
+                    frappe.call({
+                        method: 'ap_automation.services.attachment_service.update_claim_row_company_voucher',
+                        args: {
+                            doctype: frm_dt,
+                            docname: frm_dn,
+                            row_idx: target_row_idx,
+                            company_voucher_no: vals.company_voucher_no || '',
+                            company_voucher_date: vals.company_voucher_date || ''
+                        },
+                        freeze: true,
+                        callback(r) {
+                            if (r && r.message && r.message.status === 'SUCCESS') {
+                                apply_local();
+                                cv_dialog.hide();
+                                frappe.show_alert({ message: __('Company Voucher # & Date saved!'), indicator: 'green' });
+                            }
+                        }
+                    });
+                }
+            });
+            cv_dialog.show();
+        });
+
         $main_content.off('click', '.ap-btn-edit-head').on('click', '.ap-btn-edit-head', function (e) {
             e.stopPropagation();
             const active_group = groups[current_group_idx];
