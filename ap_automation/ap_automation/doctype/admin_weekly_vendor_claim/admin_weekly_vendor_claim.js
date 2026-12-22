@@ -173,7 +173,9 @@ function calculate_row_statutory(cdt, cdn) {
         tds_rate = flt(row.tds_rate);
     }
     const tds_amount = flt((base * tds_rate) / 100.0, 2);
-    const net_pay = flt(total_inv - tds_amount, 2);
+    const adv_amt = flt(row.advance_amount || 0);
+    const adj_amt = flt(row.adjustment_amount || 0);
+    const net_pay = flt(Math.max(total_inv - tds_amount - adv_amt - adj_amt, 0), 2);
 
     frappe.model.set_value(cdt, cdn, 'tax_type', tax_type);
     frappe.model.set_value(cdt, cdn, 'cgst_amount', cgst_amt);
@@ -296,6 +298,14 @@ frappe.ui.form.on('Admin Vendor Claim Item', {
     },
 
     tds_section: function (frm, cdt, cdn) {
+        calculate_row_statutory(cdt, cdn);
+        calculate_grid_totals(frm);
+    },
+    advance_amount: function (frm, cdt, cdn) {
+        calculate_row_statutory(cdt, cdn);
+        calculate_grid_totals(frm);
+    },
+    adjustment_amount: function (frm, cdt, cdn) {
         calculate_row_statutory(cdt, cdn);
         calculate_grid_totals(frm);
     },
@@ -586,6 +596,17 @@ function render_role_based_action_buttons(frm) {
         open_admin_receipt_gallery(frm, 0);
     }).addClass('btn-secondary');
 
+    // 2B. Download Files in Separate Folders (Bills & Bank Details)
+    frm.add_custom_button(__('📦 All Files (Bills + Bank Folders)'), function () {
+        window.open(`/api/method/ap_automation.services.attachment_service.download_all_claim_attachments_zip?doctype=${encodeURIComponent(frm.doctype)}&docname=${encodeURIComponent(frm.doc.name)}&folder_filter=all`, '_blank');
+    }, __('Download Files'));
+    frm.add_custom_button(__('🧾 Bills Folder Only'), function () {
+        window.open(`/api/method/ap_automation.services.attachment_service.download_all_claim_attachments_zip?doctype=${encodeURIComponent(frm.doctype)}&docname=${encodeURIComponent(frm.doc.name)}&folder_filter=bills`, '_blank');
+    }, __('Download Files'));
+    frm.add_custom_button(__('🏦 Bank Details Folder Only'), function () {
+        window.open(`/api/method/ap_automation.services.attachment_service.download_all_claim_attachments_zip?doctype=${encodeURIComponent(frm.doctype)}&docname=${encodeURIComponent(frm.doc.name)}&folder_filter=bank_details`, '_blank');
+    }, __('Download Files'));
+
     // Fast-Track Resubmission Button (When voucher was returned from Accounts or Director)
     const is_returned_vendor = [
         'Rejected', 'Returned to Reception', 'Returned to Custodian', 'Returned', 'Disputed', 'Returned for Correction'
@@ -706,7 +727,7 @@ function render_role_based_action_buttons(frm) {
         }).addClass('btn-primary').css({ 'background-color': '#4f46e5', 'color': '#ffffff', 'font-weight': '700' });
 
         frm.add_custom_button(__('↩️ Return / Reject Voucher'), function () {
-            open_rejection_modal(frm, ['Draft', 'Pending Admin L1', 'Pending Accounts L1 Review']);
+            open_rejection_modal(frm, ['Pending Accounts L1 Review', 'Pending Admin L2', 'Pending Admin L1', 'Draft']);
         }).addClass('btn-danger');
     }
 
@@ -1225,11 +1246,12 @@ function open_admin_receipt_gallery(frm, start_idx) {
 // --------------------------------------------------------------------------------------
 const REQUIRED_GRID_COLUMNS = [
     { fieldname: 'vendor_category', columns: 2 },
-    { fieldname: 'service_type', columns: 2 },
     { fieldname: 'vendor', columns: 2 },
     { fieldname: 'vendor_name', columns: 2 },
     { fieldname: 'invoice_number', columns: 2 },
     { fieldname: 'invoice_date', columns: 2 },
+    { fieldname: 'company_voucher_no', columns: 2 },
+    { fieldname: 'company_voucher_date', columns: 2 },
     { fieldname: 'receipt_attachment', columns: 2 },
     { fieldname: 'po_type', columns: 2 },
     { fieldname: 'purchase_order', columns: 2 },
@@ -1248,6 +1270,8 @@ const REQUIRED_GRID_COLUMNS = [
     { fieldname: 'tds_section', columns: 3 },
     { fieldname: 'tds_rate', columns: 1 },
     { fieldname: 'tds_amount', columns: 2 },
+    { fieldname: 'advance_amount', columns: 2 },
+    { fieldname: 'adjustment_amount', columns: 2 },
     { fieldname: 'amount', columns: 2 },
     { fieldname: 'line_status', columns: 2 },
     { fieldname: 'discrepancy_remarks', columns: 3 },
@@ -1261,13 +1285,26 @@ const REQUIRED_GRID_COLUMNS = [
     { fieldname: 'urgency_reason', columns: 2 }
 ];
 
+function _is_accounts_voucher_role() {
+    return (
+        frappe.session.user === 'Administrator' ||
+        frappe.user.has_role(['Accounts L1 Auditor', 'Accounts User', 'Accounts Manager', 'Accounts Director', 'AP Director', 'System Manager'])
+    );
+}
+
 function enforce_default_grid_columns(frm) {
     const child = "Admin Vendor Claim Item";
+    const _show_cv = _is_accounts_voucher_role();
+    const _active_cols = _show_cv
+        ? REQUIRED_GRID_COLUMNS
+        : REQUIRED_GRID_COLUMNS.filter(c => c.fieldname !== 'company_voucher_no' && c.fieldname !== 'company_voucher_date');
     const settings = frappe.get_user_settings(frm.doctype, "GridView") || {};
 
-    // 1. Force update user settings if empty or has fewer than all required columns
-    if (!settings[child] || settings[child].length < REQUIRED_GRID_COLUMNS.length) {
-        settings[child] = REQUIRED_GRID_COLUMNS.map(col => ({
+    // 1. Force update user settings if column list differs for current role
+    const _cur_names = (settings[child] || []).map(c => c.fieldname).join(',');
+    const _req_names = _active_cols.map(c => c.fieldname).join(',');
+    if (_cur_names !== _req_names) {
+        settings[child] = _active_cols.map(col => ({
             fieldname: col.fieldname,
             columns: col.columns,
             sticky: 0
@@ -1282,10 +1319,15 @@ function enforce_default_grid_columns(frm) {
     if (!frm.fields_dict['vendor_lines'] || !frm.fields_dict['vendor_lines'].grid) return;
     const grid = frm.fields_dict['vendor_lines'].grid;
 
-    // 2. Ensure required docfields stay visible (except intentionally hidden company) and bank_proof_attachment is editable
+    // 2. Ensure required docfields stay visible (except company, service_type, and Accounts-only company_voucher fields for non-Accounts)
     if (grid.docfields) {
         grid.docfields.forEach(df => {
-            if (df.fieldname === 'company') {
+            if (df.fieldname === 'company' || df.fieldname === 'service_type') {
+                df.in_list_view = 0;
+                df.hidden = 1;
+                return;
+            }
+            if (!_show_cv && (df.fieldname === 'company_voucher_no' || df.fieldname === 'company_voucher_date')) {
                 df.in_list_view = 0;
                 df.hidden = 1;
                 return;
@@ -1299,7 +1341,7 @@ function enforce_default_grid_columns(frm) {
     }
 
     // 3. Rebuild visible columns if mismatched
-    if (!grid.visible_columns || grid.visible_columns.length !== REQUIRED_GRID_COLUMNS.length) {
+    if (!grid.visible_columns || grid.visible_columns.length !== _active_cols.length) {
         grid.visible_columns = [];
         grid.user_defined_columns = [];
         grid.setup_visible_columns();
@@ -1322,11 +1364,12 @@ function enforce_default_grid_columns(frm) {
 
 const ADMIN_VENDOR_COL_WIDTHS = {
     vendor_category: 145,
-    service_type: 155,
     vendor: 170,
     vendor_name: 170,
     invoice_number: 135,
     invoice_date: 120,
+    company_voucher_no: 145,
+    company_voucher_date: 135,
     receipt_attachment: 140,
     po_type: 195,
     purchase_order: 155,

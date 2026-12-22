@@ -7,6 +7,11 @@ frappe.ui.form.on("Event Advance Request", {
         setup_advance_spoc_query(frm);
     },
     refresh: function(frm) {
+        if (window.APReceiptGallery && typeof window.APReceiptGallery.bindGridAttachButtons === 'function') {
+            window.APReceiptGallery.bindGridAttachButtons(frm, 'imprest_items', [
+                { fieldname: 'quote_attachment', viewLabel: '📎 View Quote', addLabel: '📷 Add Quote', badgeBg: '#eff6ff', badgeColor: '#1d4ed8', badgeBorder: '#bfdbfe' }
+            ]);
+        }
         setup_advance_spoc_query(frm);
         setTimeout(() => bind_imprest_grid_uploaders(frm), 250);
         frm.set_df_property('status', 'read_only', 1);

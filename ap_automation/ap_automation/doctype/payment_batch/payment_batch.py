@@ -16,6 +16,12 @@ class PaymentBatch(Document):
     Controller for Consolidated Payment Batches.
     """
 
+    def autoname(self):
+        if getattr(self, "name", None):
+            return
+        from ap_automation.services.naming_service import make_ap_autoname
+        self.name = make_ap_autoname(self, "PayBatch")
+
     def before_submit(self):
         """Validate checksum and non-empty items before submission."""
         if not self.instructions:

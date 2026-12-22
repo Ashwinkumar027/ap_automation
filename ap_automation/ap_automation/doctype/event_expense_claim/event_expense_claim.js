@@ -22,6 +22,11 @@ frappe.ui.form.on("Event Expense Claim", {
         frm.set_df_property('is_final_settlement', 'read_only', is_zero_refund ? 1 : 0);
 
         set_expense_claim_indicator(frm);
+        if (window.APReceiptGallery && typeof window.APReceiptGallery.bindGridAttachButtons === 'function') {
+            window.APReceiptGallery.bindGridAttachButtons(frm, 'expense_items', [
+                { fieldname: 'receipt_attachment', viewLabel: '📄 View Bill', addLabel: '📷 Add Bill', badgeBg: '#ecfdf5', badgeColor: '#047857', badgeBorder: '#a7f3d0' }
+            ]);
+        }
         frm.set_query('spoc', function() {
             return {
                 query: 'ap_automation.services.event_budget_service.get_event_spoc_users',

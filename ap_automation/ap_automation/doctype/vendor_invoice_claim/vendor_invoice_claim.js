@@ -201,6 +201,47 @@ frappe.ui.form.on("Vendor Invoice Claim", {
             return { filters: { is_active: 1 } };
         });
 
+        if (window.APExpenseTypeManager) {
+            window.APExpenseTypeManager.refreshGridOptions(frm, 'items', 'vendor_category', 'Vendor Invoices');
+        }
+        if (!frm.is_new()) {
+            frm.add_custom_button(__('All Files (Bills + Bank Folders)'), function () {
+                window.open('/api/method/ap_automation.services.attachment_service.download_all_claim_attachments_zip?doctype=' + encodeURIComponent(frm.doctype) + '&docname=' + encodeURIComponent(frm.doc.name) + '&folder_filter=all', '_blank');
+            }, __('Download Files'));
+            frm.add_custom_button(__('Bills Folder Only'), function () {
+                window.open('/api/method/ap_automation.services.attachment_service.download_all_claim_attachments_zip?doctype=' + encodeURIComponent(frm.doctype) + '&docname=' + encodeURIComponent(frm.doc.name) + '&folder_filter=bills', '_blank');
+            }, __('Download Files'));
+            frm.add_custom_button(__('Bank Details Folder Only'), function () {
+                window.open('/api/method/ap_automation.services.attachment_service.download_all_claim_attachments_zip?doctype=' + encodeURIComponent(frm.doctype) + '&docname=' + encodeURIComponent(frm.doc.name) + '&folder_filter=bank_details', '_blank');
+            }, __('Download Files'));
+        }
+
+        if (window.APReceiptGallery && typeof window.APReceiptGallery.bindGridAttachButtons === 'function') {
+            window.APReceiptGallery.bindGridAttachButtons(frm, 'items', [
+                { fieldname: 'receipt_attachment', viewLabel: '📄 View Bill', addLabel: '📷 Add Bill', badgeBg: '#ecfdf5', badgeColor: '#047857', badgeBorder: '#a7f3d0' },
+                { fieldname: 'po_attachment', viewLabel: '📎 View PO', addLabel: '📎 Add PO', badgeBg: '#eff6ff', badgeColor: '#1d4ed8', badgeBorder: '#bfdbfe' },
+                { fieldname: 'bank_proof_attachment', viewLabel: '🏦 View Cheque', addLabel: '🏦 Add Cheque', badgeBg: '#fefce8', badgeColor: '#a16207', badgeBorder: '#fde047' }
+            ]);
+        }
+
+        // Company Voucher # & Date: visible & editable ONLY for Accounts L1 & Accounts Director
+        const _can_see_company_voucher = (
+            frappe.session.user === 'Administrator' ||
+            frappe.user.has_role(['Accounts L1 Auditor', 'Accounts User', 'Accounts Manager', 'Accounts Director', 'AP Director', 'System Manager'])
+        );
+        if (frm.fields_dict.items && frm.fields_dict.items.grid) {
+            const _g = frm.fields_dict.items.grid;
+            ['company_voucher_no', 'company_voucher_date'].forEach(fn => {
+                _g.update_docfield_property(fn, 'hidden', _can_see_company_voucher ? 0 : 1);
+                _g.update_docfield_property(fn, 'in_list_view', _can_see_company_voucher ? 1 : 0);
+            });
+            if (!_can_see_company_voucher && _g.wrapper) {
+                setTimeout(() => {
+                    _g.wrapper.find('[data-fieldname="company_voucher_no"], [data-fieldname="company_voucher_date"]').hide();
+                }, 120);
+            }
+        }
+
         // Render dynamic approval action buttons based on current lifecycle stage & RBAC
         render_vendor_claim_approval_buttons(frm);
 
@@ -606,9 +647,10 @@ function render_vendor_claim_approval_buttons(frm) {
 
     // Stage 3: Pending Director Approval
     else if (status === "Pending Director Approval") {
-        let is_dir = (frappe.user.has_role(["AP Director", "Accounts Director"]) && !is_owner) || frappe.session.user === "Administrator";
+        let is_designated_dir = frm.doc.designated_approver && frappe.session.user === frm.doc.designated_approver;
+        let is_dir = ((frappe.user.has_role(["AP Director", "Accounts Director", "Director"]) || is_designated_dir) && !is_owner) || is_admin;
         if (is_dir) {
-            frm.add_custom_button(__('⭐ Approve (Director)'), function() {
+            const trigger_director_approve = function() {
                 frappe.prompt([
                     { fieldname: 'remarks', fieldtype: 'Small Text', label: __('Director Remarks (Optional)') }
                 ], function(values) {
@@ -625,7 +667,18 @@ function render_vendor_claim_approval_buttons(frm) {
                         }
                     });
                 }, __('Executive Director Approval'), __('Sanction & Advance to Accounts'));
-            }).addClass('btn-primary').css({ 'background-color': '#7c3aed', 'border-color': '#6d28d9', 'color': '#fff' });
+            };
+
+            // Replace Frappe's Submit primary button with Approve (Director) on both mobile & desktop
+            if (frm.page && typeof frm.page.set_primary_action === 'function') {
+                frm.page.set_primary_action(__('⭐ Approve (Director)'), trigger_director_approve);
+                if (frm.page.btn_primary) {
+                    frm.page.btn_primary.css({ 'background-color': '#7c3aed', 'border-color': '#6d28d9', 'color': '#fff' });
+                }
+            }
+
+            frm.add_custom_button(__('⭐ Approve (Director)'), trigger_director_approve)
+                .addClass('btn-primary').css({ 'background-color': '#7c3aed', 'border-color': '#6d28d9', 'color': '#fff' });
 
             frm.add_custom_button(__('Return / Reject Claim'), function() {
                 open_vendor_dispute_modal(frm);
@@ -1127,9 +1180,21 @@ function jump_to_and_highlight_field(frm, fieldname) {
 // REJECTION & DISPUTE MODAL: NEVER SILENT
 // --------------------------------------------------------------------------------------
 function open_vendor_dispute_modal(frm) {
+    let is_l2_stage = (frm.doc.status === 'Pending Accounts L2 Approval');
+    let disp_fields = [];
+    if (is_l2_stage) {
+        disp_fields.push({
+            fieldname: 'return_to',
+            fieldtype: 'Select',
+            label: __('Return Destination'),
+            options: 'Accounts L1\nDisputed (Return to Submitter)',
+            default: 'Accounts L1',
+            reqd: 1
+        });
+    }
     let d = new frappe.ui.Dialog({
         title: __(' Flag Claim as Disputed / Rejected'),
-        fields: [
+        fields: disp_fields.concat([
             {
                 fieldname: 'reason_code',
                 fieldtype: 'Select',
@@ -1157,7 +1222,7 @@ function open_vendor_dispute_modal(frm) {
                 description: __('State forensic reason for rejection. This is logged to the official Error Log & Audit Trail.'),
                 reqd: 1
             }
-        ],
+        ]),
         primary_action_label: __('Submit Dispute'),
         primary_action(values) {
             if (!values.remarks || values.remarks.trim().length < 10) {
@@ -1175,7 +1240,8 @@ function open_vendor_dispute_modal(frm) {
                 args: {
                     docname: frm.doc.name,
                     reason_code: values.reason_code,
-                    remarks: values.remarks.trim()
+                    remarks: values.remarks.trim(),
+                    return_to: values.return_to || ''
                 },
                 freeze: true,
                 freeze_message: __('Logging forensic dispute audit...'),
@@ -1368,7 +1434,13 @@ function get_vendor_claim_attachments(frm) {
         });
     }
 
-    if (frm.doc.bank_proof_attachment) {
+    const _row_urls = new Set();
+    (frm.doc.items || []).forEach(r => {
+        if (r.receipt_attachment) _row_urls.add(String(r.receipt_attachment).trim().toLowerCase());
+        if (r.po_attachment) _row_urls.add(String(r.po_attachment).trim().toLowerCase());
+        if (r.bank_proof_attachment) _row_urls.add(String(r.bank_proof_attachment).trim().toLowerCase());
+    });
+    if (frm.doc.bank_proof_attachment && !_row_urls.has(String(frm.doc.bank_proof_attachment).trim().toLowerCase())) {
         let url = frm.doc.bank_proof_attachment;
         let fname = url.split('/').pop().split('?')[0];
         let ext = fname.split('.').pop().toLowerCase();
@@ -1966,6 +2038,7 @@ function calculate_vendor_totals(frm) {
             tot_bill += flt(row.total_invoice_amount);
             tot_tds += flt(row.tds_amount);
             tot_adv += flt(row.advance_deducted);
+            tot_adj += flt(row.adjustment_amount);
             tot_ret += flt(row.retention_hold_amount);
             tot_net += flt(row.amount);
         });
@@ -2005,7 +2078,7 @@ function calculate_vendor_totals(frm) {
             }
         }
 
-        tot_net = round_currency(Math.max(tot_bill - tot_tds - tot_adv - tot_ret, 0.0));
+        tot_net = round_currency(Math.max(tot_bill - tot_tds - tot_adv - tot_adj - tot_ret, 0.0));
 
         frm.set_value("total_lines", frm.doc.items.length);
         frm.set_value("base_amount", round_currency(tot_base));
@@ -2160,8 +2233,9 @@ function calculate_vendor_row_totals(frm, cdt, cdn) {
     }
     let tds = round_currency(base * (tds_rate / 100.0));
     let advance = flt(row.advance_deducted);
+    let adjustment = flt(row.adjustment_amount);
     let retention = flt(row.retention_hold_amount);
-    let net = Math.max(round_currency(total - advance - tds - retention), 0.0);
+    let net = Math.max(round_currency(total - advance - adjustment - tds - retention), 0.0);
 
     frappe.model.set_value(cdt, cdn, "cgst_amount", cgst_amount);
     frappe.model.set_value(cdt, cdn, "sgst_amount", sgst_amount);
@@ -2422,7 +2496,15 @@ frappe.ui.form.on("Vendor Invoice Item", {
     tds_section: function(frm, cdt, cdn) {
         calculate_vendor_row_totals(frm, cdt, cdn);
     },
+    vendor_category: function(frm, cdt, cdn) {
+        if (window.APExpenseTypeManager) {
+            window.APExpenseTypeManager.handleGridAddPrompt(frm, cdt, cdn, 'vendor_category', 'Vendor Invoices');
+        }
+    },
     advance_deducted: function(frm, cdt, cdn) {
+        calculate_vendor_row_totals(frm, cdt, cdn);
+    },
+    adjustment_amount: function(frm, cdt, cdn) {
         calculate_vendor_row_totals(frm, cdt, cdn);
     },
     retention_hold_amount: function(frm, cdt, cdn) {

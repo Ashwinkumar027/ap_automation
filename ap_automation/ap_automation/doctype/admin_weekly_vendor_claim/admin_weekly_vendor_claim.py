@@ -57,6 +57,12 @@ class AdminWeeklyVendorClaim(Document):
     strict identity validation gates, and 1-click Excel export.
     """
 
+    def autoname(self):
+        if getattr(self, "name", None):
+            return
+        from ap_automation.services.naming_service import make_ap_autoname
+        self.name = make_ap_autoname(self, "AdminWeekly")
+
     def validate(self):
         """Standard lifecycle hook called on document save."""
         self.set_claim_metadata()
@@ -456,7 +462,9 @@ class AdminWeeklyVendorClaim(Document):
                     tds_rate = flt(m.group(1)) if m else flt(row.tds_rate)
                 tds_amt = round(base * (tds_rate / 100.0), 2)
 
-            net_pay = round(total_bill - tds_amt, 2)
+            adv_amt = flt(getattr(row, "advance_amount", 0.0) or 0.0)
+            adj_amt = flt(getattr(row, "adjustment_amount", 0.0) or 0.0)
+            net_pay = round(max(total_bill - tds_amt - adv_amt - adj_amt, 0.0), 2)
 
             row.gst_amount = gst_amt
             row.total_invoice_amount = total_bill
@@ -474,6 +482,8 @@ class AdminWeeklyVendorClaim(Document):
             tot_net += net_pay
 
         self.total_lines = len(self.vendor_lines) if self.vendor_lines else 0
+        v_names = sorted({(getattr(r, "vendor_name", None) or getattr(r, "vendor", None) or "").strip() for r in (self.vendor_lines or []) if (getattr(r, "vendor_name", None) or getattr(r, "vendor", None))})
+        self.vendors_summary = ", ".join(v_names)[:140]
         self.total_base_amount = round(tot_base, 2)
         self.total_gst_amount = round(tot_gst, 2)
         self.total_tds_amount = round(tot_tds, 2)

@@ -136,6 +136,13 @@ def _build_attachment_entry(
     date_val: str,
     bill_no: str,
     file_url: str,
+    taxable_value: float = 0.0,
+    tds_rate: float = 0.0,
+    tds_amount: float = 0.0,
+    gst_rate: str = "",
+    gst_amount: float = 0.0,
+    company_voucher_no: str = "",
+    company_voucher_date: str = "",
 ) -> Dict[str, Any]:
     """Builds a normalized attachment dictionary matching APReceiptGallery expectations."""
     clean_url = file_url.strip()
@@ -167,6 +174,13 @@ def _build_attachment_entry(
         "file_url": clean_url,
         "view_url": view_url,
         "file_name": file_name,
+        "taxable_value": float(taxable_value or 0.0),
+        "tds_rate": float(tds_rate or 0.0),
+        "tds_amount": float(tds_amount or 0.0),
+        "gst_rate": str(gst_rate or ""),
+        "gst_amount": float(gst_amount or 0.0),
+        "company_voucher_no": str(company_voucher_no or ""),
+        "company_voucher_date": str(company_voucher_date or ""),
         "is_image": ext in IMAGE_EXTENSIONS,
         "is_pdf": ext == ".pdf",
         "extension": ext,
@@ -306,7 +320,7 @@ def get_all_claim_attachments(doctype: str, docname: str) -> List[Dict[str, Any]
                 ))
 
     # 3. Scan Generic other child tables
-    other_child_tables = ["lines", "items", "instructions", "vendor_lines", "expense_items", "imprest_items"]
+    other_child_tables = ["lines", "items", "instructions", "vendor_lines", "expense_items", "imprest_items", "quotations"]
     for table_field in other_child_tables:
         rows = getattr(doc, table_field, []) or []
         for row in rows:
@@ -332,6 +346,7 @@ def get_all_claim_attachments(doctype: str, docname: str) -> List[Dict[str, Any]
                     or getattr(row, "attach_receipt", None)
                     or getattr(row, "attachment", None)
                     or getattr(row, "quote_attachment", None)
+                    or getattr(row, "quotation_file", None)
                     or getattr(row, "tax_invoice_attachment", None),
                     "bill",
                     "🧾 1. Tax Invoice / Bill",
@@ -346,6 +361,13 @@ def get_all_claim_attachments(doctype: str, docname: str) -> List[Dict[str, Any]
                     "Payment Confirmation (GPay/UPI)",
                 ),
                 (
+                    getattr(row, "po_attachment", None),
+                    "extra",
+                    "📄 PO / Approval Copy",
+                    f"PO / Approval — {raw_v or 'Vendor'}",
+                    "Purchase Order / Approval Proof",
+                ),
+                (
                     getattr(row, "additional_proof_attachment", None),
                     "extra",
                     "📎 3. Additional Proof",
@@ -354,12 +376,19 @@ def get_all_claim_attachments(doctype: str, docname: str) -> List[Dict[str, Any]
                 ),
                 (
                     getattr(row, "bank_proof_attachment", None),
-                    "extra",
+                    "bank",
                     "🏦 Bank Cheque Proof",
                     f"Bank Cheque Proof — {raw_v or 'Vendor'}",
                     "Bank Account Proof (Cancelled Cheque)",
                 ),
             ]
+            r_taxable = float(getattr(row, "base_amount", 0.0) or 0.0)
+            r_tds_rate = float(getattr(row, "tds_rate", 0.0) or 0.0)
+            r_tds_amt = float(getattr(row, "tds_amount", 0.0) or 0.0)
+            r_gst_rate = str(getattr(row, "gst_rate", "") or "")
+            r_gst_amt = float(getattr(row, "gst_amount", 0.0) or 0.0)
+            r_cv_no = str(getattr(row, "company_voucher_no", "") or "")
+            r_cv_dt = str(getattr(row, "company_voucher_date", "") or "")
             for f_url, p_type, p_label, p_merch, p_cat in generic_slots:
                 if f_url and isinstance(f_url, str) and f_url.strip():
                     attachments.append(_build_attachment_entry(
@@ -369,6 +398,9 @@ def get_all_claim_attachments(doctype: str, docname: str) -> List[Dict[str, Any]
                         expense_head=r_head, custom_ledger_name="",
                         description=r_desc, amount=r_amt, date_val=r_date,
                         bill_no=r_bill, file_url=f_url,
+                        taxable_value=r_taxable, tds_rate=r_tds_rate, tds_amount=r_tds_amt,
+                        gst_rate=r_gst_rate, gst_amount=r_gst_amt,
+                        company_voucher_no=r_cv_no, company_voucher_date=r_cv_dt,
                     ))
 
     # 4. Scan Parent-Level Direct Attachment Fields
@@ -378,7 +410,7 @@ def get_all_claim_attachments(doctype: str, docname: str) -> List[Dict[str, Any]
         ("pre_approval_attachment", "📋 Pre-Approval Authorization Screenshot", "Audit Proof Document", "extra"),
         ("tax_invoice_attachment", f"Vendor Tax Invoice — {parent_vendor}" if parent_vendor else "Vendor Tax Invoice", "Audit Proof Document", "bill"),
         ("email_approval_attachment", "Manager Email Approval", "Audit Proof Document", "payment"),
-        ("bank_proof_attachment", f"Bank Cheque Proof — {parent_vendor}" if parent_vendor else "Bank Account Proof (Cancelled Cheque / Passbook)", "Bank Details Verification", "extra"),
+        ("bank_proof_attachment", f"Bank Cheque Proof — {parent_vendor}" if parent_vendor else "Bank Account Proof (Cancelled Cheque / Passbook)", "Bank Details Verification", "bank"),
         ("grn_attachment", "Goods Receipt Note / Delivery Proof", "Audit Proof Document", "extra"),
         ("advance_receipt_attachment", "Advance Payment Proof", "Audit Proof Document", "payment"),
         ("settlement_statement", "Event Settlement Statement", "Audit Proof Document", "extra"),
@@ -387,9 +419,17 @@ def get_all_claim_attachments(doctype: str, docname: str) -> List[Dict[str, Any]
     p_amt = float(getattr(doc, "total_claim_amount", 0.0) or getattr(doc, "total_amount", 0.0) or getattr(doc, "total_invoice_amount", 0.0) or getattr(doc, "grand_total", 0.0) or 0.0)
     p_date = str(doc.get("posting_date", "") or doc.get("activity_date", "") or doc.get("invoice_date", ""))
 
+    seen_row_urls = {
+        (a.get("file_url") or "").strip().lower()
+        for a in attachments
+        if a.get("file_url")
+    }
     for fieldname, label, cat_label, p_type in parent_fields:
         file_url = getattr(doc, fieldname, None)
         if file_url and isinstance(file_url, str) and file_url.strip():
+            if file_url.strip().lower() in seen_row_urls:
+                continue
+            seen_row_urls.add(file_url.strip().lower())
             attachments.append(_build_attachment_entry(
                 doctype=doctype, docname=docname, doc=doc, source="parent",
                 proof_type=p_type, proof_label=label, row_idx=None,
@@ -474,7 +514,7 @@ def _short_zip_token(val: str, default: str = "File", max_len: int = 18) -> str:
 
 
 @frappe.whitelist()
-def download_all_claim_attachments_zip(doctype: str, docname: str) -> None:
+def download_all_claim_attachments_zip(doctype: str, docname: str, folder_filter: str = "all") -> None:
     """
     Packages all attachments for a claim into an in-memory ZIP archive
     with human-readable, sanitized filenames and streams directly to client.
@@ -495,9 +535,24 @@ def download_all_claim_attachments_zip(doctype: str, docname: str) -> None:
                 short_cat = _short_zip_token(att.get("category"), "Doc", 12)
 
                 if att.get("row_idx"):
-                    archive_name = f"R{att['row_idx']}_{short_merchant}_{int(att.get('amount') or 0)}INR_{idx}{ext}"
+                    base_file = f"R{att['row_idx']}_{short_merchant}_{int(att.get('amount') or 0)}INR_{idx}{ext}"
                 else:
-                    archive_name = f"{short_cat}_{short_merchant}_{idx}{ext}"
+                    base_file = f"{short_cat}_{short_merchant}_{idx}{ext}"
+
+                ff = str(folder_filter or "all").strip().lower()
+                if doctype in ("Admin Weekly Vendor Claim", "Vendor Invoice Claim"):
+                    p_type_low = str(att.get("proof_type") or "").lower()
+                    p_cat_low = str(att.get("category") or "").lower()
+                    p_lbl_low = str(att.get("proof_label") or "").lower()
+                    is_bank_proof = (p_type_low == "bank") or ("bank" in p_cat_low) or ("cheque" in p_cat_low) or ("bank" in p_lbl_low)
+                    if ff == "bills" and is_bank_proof:
+                        continue
+                    if ff == "bank_details" and not is_bank_proof:
+                        continue
+                    folder_prefix = "Bank_Details" if is_bank_proof else "Bills"
+                    archive_name = f"{folder_prefix}/{base_file}"
+                else:
+                    archive_name = base_file
 
                 zip_file.write(norm_path, arcname=archive_name)
 
@@ -508,7 +563,8 @@ def download_all_claim_attachments_zip(doctype: str, docname: str) -> None:
         frappe.throw(_("Could not read physical receipt files from disk."))
 
     clean_docname = docname.replace("/", "-")[:40]
-    download_filename = f"{clean_docname}_Receipts.zip"
+    ff_suffix = {"bills": "_Bills", "bank_details": "_Bank_Details"}.get(str(folder_filter or "all").strip().lower(), "_Receipts")
+    download_filename = f"{clean_docname}{ff_suffix}.zip"
 
     frappe.response["filename"] = download_filename
     frappe.response["filecontent"] = zip_bytes
@@ -516,7 +572,7 @@ def download_all_claim_attachments_zip(doctype: str, docname: str) -> None:
 
 
 @frappe.whitelist()
-def download_voucher_receipts_zip(voucher_type: Optional[str] = None, voucher_name: Optional[str] = None, doctype: Optional[str] = None, docname: Optional[str] = None) -> None:
+def download_voucher_receipts_zip(voucher_type: Optional[str] = None, voucher_name: Optional[str] = None, doctype: Optional[str] = None, docname: Optional[str] = None, folder_filter: str = "all") -> None:
     """
     Direct endpoint called from Desk Form: Downloads ZIP containing all receipts for a claim/voucher.
     Accepts both (voucher_type, voucher_name) and (doctype, docname).
@@ -525,7 +581,7 @@ def download_voucher_receipts_zip(voucher_type: Optional[str] = None, voucher_na
     dn = voucher_name or docname
     if not dt or not dn:
         frappe.throw(_("Document Type and Document Name are required."))
-    return download_all_claim_attachments_zip(dt, dn)
+    return download_all_claim_attachments_zip(dt, dn, folder_filter=folder_filter)
 
 
 def _enrich_attachments_with_batch_meta(
@@ -1024,6 +1080,7 @@ def create_or_edit_expense_type(type_name, module_scope="All", is_active=1, desc
         if description is not None:
             doc.description = description
         doc.save(ignore_permissions=True)
+        _sync_vendor_category_select_options()
         frappe.db.commit()
         return {"status": "updated", "type_name": doc.type_name}
     else:
@@ -1036,6 +1093,7 @@ def create_or_edit_expense_type(type_name, module_scope="All", is_active=1, desc
             "sort_order": 50
         })
         doc.insert(ignore_permissions=True)
+        _sync_vendor_category_select_options()
         frappe.db.commit()
         return {"status": "created", "type_name": clean_name}
 
@@ -1241,3 +1299,106 @@ def seed_expense_types():
 
     frappe.db.commit()
     return f"Seeded {count} new expense types."
+
+
+def _sync_vendor_category_select_options():
+    """Keeps Admin Vendor Claim Item & Vendor Invoice Item vendor_category Select options synced with AP Expense Type Master."""
+    try:
+        base_opts = [
+            "Housekeeping", "Pantry", "Courier", "Stationery", "Printing",
+            "Repairs & Maintenance", "Office Supplies", "IT Hardware",
+            "Security & Facility", "Miscellaneous",
+            "Tea & Refreshments", "Courier & Logistics",
+            "Office Supplies & Stationery", "Local Conveyance",
+            "Cleaning & Housekeeping",
+        ]
+        master_opts = frappe.get_all("AP Expense Type Master", filters={"is_active": 1}, pluck="name") or []
+        merged = []
+        for o in base_opts + master_opts:
+            val = (o or "").strip()
+            if val and val not in merged:
+                merged.append(val)
+        opt_str = "\n".join(merged)
+        for dt in ("Admin Vendor Claim Item", "Vendor Invoice Item"):
+            if not frappe.db.exists("DocType", dt):
+                continue
+            ps_name = f"{dt}-vendor_category-options"
+            if frappe.db.exists("Property Setter", ps_name):
+                frappe.db.set_value("Property Setter", ps_name, "value", opt_str)
+            else:
+                frappe.get_doc({
+                    "doctype": "Property Setter",
+                    "doctype_or_field": "DocField",
+                    "doc_type": dt,
+                    "field_name": "vendor_category",
+                    "property": "options",
+                    "property_type": "Text",
+                    "value": opt_str,
+                }).insert(ignore_permissions=True)
+            frappe.clear_cache(doctype=dt)
+    except Exception:
+        pass
+
+
+@frappe.whitelist()
+def update_claim_row_company_voucher(
+    doctype: str,
+    docname: str,
+    row_idx: int,
+    company_voucher_no: str = "",
+    company_voucher_date: str = "",
+) -> Dict[str, Any]:
+    """
+    Allows Accounts L1 & Accounts Director to set/update Company Voucher # and Date
+    on a Vendor Invoice Claim or Admin Weekly Vendor Claim row directly from Audit Proofs.
+    """
+    user = frappe.session.user
+    roles = set(frappe.get_roles(user))
+    allowed_roles = {
+        "Accounts L1 Auditor",
+        "Accounts User",
+        "Accounts Manager",
+        "Accounts Director",
+        "AP Director",
+        "System Manager",
+    }
+    if user != "Administrator" and not (roles & allowed_roles):
+        frappe.throw(
+            _("Only Accounts L1 and Accounts Director can edit Company Voucher # and Company Voucher Date."),
+            frappe.PermissionError,
+        )
+
+    if doctype not in ("Vendor Invoice Claim", "Admin Weekly Vendor Claim"):
+        frappe.throw(_("Company Voucher # is only supported on Vendor Invoice Claim and Admin Weekly Vendor Claim."))
+
+    row_idx = int(row_idx)
+    doc = frappe.get_doc(doctype, docname)
+    table_field = "items" if doctype == "Vendor Invoice Claim" else "vendor_lines"
+    rows = getattr(doc, table_field, None) or []
+
+    target_row = next((r for r in rows if getattr(r, "idx", 0) == row_idx), None)
+    if not target_row and 0 <= row_idx - 1 < len(rows):
+        target_row = rows[row_idx - 1]
+    if not target_row:
+        frappe.throw(_(f"Row #{row_idx} not found on {doctype} #{docname}."))
+
+    clean_no = (company_voucher_no or "").strip()
+    clean_dt = (company_voucher_date or "").strip() or None
+
+    frappe.db.set_value(
+        target_row.doctype,
+        target_row.name,
+        {
+            "company_voucher_no": clean_no,
+            "company_voucher_date": clean_dt,
+        },
+        update_modified=True,
+    )
+    frappe.db.commit()
+
+    return {
+        "status": "SUCCESS",
+        "row_idx": row_idx,
+        "company_voucher_no": clean_no,
+        "company_voucher_date": str(clean_dt or ""),
+    }

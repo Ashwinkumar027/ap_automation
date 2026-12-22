@@ -159,8 +159,9 @@ class APPurchaseOrder(Document):
     def autoname(self):
         if getattr(self, "name", None):
             return
-        from frappe.model.naming import make_autoname
-        self.name = make_autoname("PO-.YYYY.-.MM.-.#####")
+        from ap_automation.services.naming_service import make_ap_autoname
+        self.name = make_ap_autoname(self, "PO")
+
     def validate(self):
         """Lifecycle validation hook."""
         self.fetch_entity_master_data()

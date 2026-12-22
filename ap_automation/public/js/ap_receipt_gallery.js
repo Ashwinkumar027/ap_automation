@@ -280,7 +280,7 @@ window.APReceiptGallery = {
         });
 
         // 3. Child tables for Admin Claims, Events & Items
-        ['lines', 'items', 'instructions', 'expense_items', 'imprest_items', 'vendor_lines'].forEach(table_field => {
+        ['lines', 'items', 'instructions', 'expense_items', 'imprest_items', 'vendor_lines', 'quotations'].forEach(table_field => {
             const rows = frm.doc[table_field] || [];
             rows.forEach((row, idx) => {
                 const raw_v = row.vendor_name || row.beneficiary_name || row.vendor || row.merchant_name || row.merchant || '';
@@ -360,6 +360,13 @@ window.APReceiptGallery = {
                             custom_ledger_name: row.custom_ledger_name || '',
                             description: row.description || row.remarks || row.particulars || row.discrepancy_remarks || '',
                             amount: amt,
+                            taxable_value: parseFloat(row.base_amount || 0.0),
+                            tds_rate: parseFloat(row.tds_rate || 0.0),
+                            tds_amount: parseFloat(row.tds_amount || 0.0),
+                            gst_rate: String(row.gst_rate || ''),
+                            gst_amount: parseFloat(row.gst_amount || 0.0),
+                            company_voucher_no: String(row.company_voucher_no || ''),
+                            company_voucher_date: String(row.company_voucher_date || ''),
                             date: dt,
                             bill_no: b_no,
                             file_url: clean_url,
@@ -370,6 +377,43 @@ window.APReceiptGallery = {
                             extension: ext
                         });
                     }
+                }
+
+                // In-row PO / Approval Attachment Display
+                if (row.po_attachment && typeof row.po_attachment === 'string' && row.po_attachment.trim()) {
+                    const po_url = row.po_attachment.trim();
+                    const po_name = po_url.split('/').pop().split('?')[0];
+                    const po_ext = (po_name.lastIndexOf('.') !== -1 ? po_name.substring(po_name.lastIndexOf('.')).toLowerCase() : '');
+                    atts.push({
+                        source: 'row',
+                        table_field: table_field,
+                        field_source: 'po_attachment',
+                        proof_type: 'extra',
+                        proof_label: '📄 PO / Approval Copy',
+                        row_idx: row.idx || (idx + 1),
+                        merchant: smart_title,
+                        subtitle: raw_v || raw_m || '',
+                        vendor: raw_v,
+                        vendor_name: raw_v,
+                        category: 'Purchase Order / Approval Proof',
+                        expense_head: head,
+                        custom_ledger_name: row.custom_ledger_name || '',
+                        description: row.description || row.remarks || '',
+                        amount: amt,
+                        taxable_value: parseFloat(row.base_amount || 0.0),
+                        tds_rate: parseFloat(row.tds_rate || 0.0),
+                        tds_amount: parseFloat(row.tds_amount || 0.0),
+                        gst_rate: String(row.gst_rate || ''),
+                        gst_amount: parseFloat(row.gst_amount || 0.0),
+                        date: dt,
+                        bill_no: b_no,
+                        file_url: po_url,
+                        view_url: self.buildViewUrl(frm, po_url),
+                        file_name: po_name,
+                        is_image: ['.png', '.jpg', '.jpeg', '.webp', '.gif', '.svg'].includes(po_ext),
+                        is_pdf: po_ext === '.pdf',
+                        extension: po_ext
+                    });
                 }
 
                 // In-row Bank Proof / Cancelled Cheque Display
@@ -420,6 +464,9 @@ window.APReceiptGallery = {
             { field: 'pre_approval_attachment', label: '📋 Pre-Approval Authorization Screenshot', cat: 'Audit Proof Document', proof_type: 'approval' }
         ];
 
+        const seen_row_urls = new Set(
+            atts.map(a => String(a.file_url || '').trim().toLowerCase()).filter(Boolean)
+        );
         parent_fields.forEach(pf => {
             let file_url = frm.doc[pf.field];
             if (!file_url && pf.field === 'bank_proof_attachment' && frm._bank_account_doc && frm._bank_account_doc.bank_proof_attachment) {
@@ -427,6 +474,10 @@ window.APReceiptGallery = {
             }
             if (file_url && typeof file_url === 'string' && file_url.trim()) {
                 const clean_url = file_url.trim();
+                if (seen_row_urls.has(clean_url.toLowerCase())) {
+                    return;
+                }
+                seen_row_urls.add(clean_url.toLowerCase());
                 const file_name = clean_url.split('/').pop().split('?')[0];
                 const ext = (file_name.lastIndexOf('.') !== -1 ? file_name.substring(file_name.lastIndexOf('.')).toLowerCase() : '');
                 atts.push({
@@ -740,6 +791,13 @@ window.APReceiptGallery = {
                 custom_ledger_name: att.custom_ledger_name || '',
                 description: att.description || att.remarks || att.particulars || att.discrepancy_remarks || '',
                 amount: parseFloat(att.amount || att.total_invoice_amount || att.base_amount || 0.0),
+                taxable_value: parseFloat(att.taxable_value || att.base_amount || 0.0),
+                tds_rate: parseFloat(att.tds_rate || 0.0),
+                tds_amount: parseFloat(att.tds_amount || 0.0),
+                gst_rate: String(att.gst_rate || ''),
+                gst_amount: parseFloat(att.gst_amount || 0.0),
+                company_voucher_no: String(att.company_voucher_no || ''),
+                company_voucher_date: String(att.company_voucher_date || ''),
                 date: att.date || att.invoice_date || att.bill_date || att.expense_date || '',
                 bill_no: att.bill_no || att.invoice_number || att.bill_number || '',
                 file_url: raw_url,
@@ -792,6 +850,13 @@ window.APReceiptGallery = {
                     custom_ledger_name: att.custom_ledger_name || '',
                     description: att.description,
                     amount: att.amount,
+                    taxable_value: att.taxable_value || 0.0,
+                    tds_rate: att.tds_rate || 0.0,
+                    tds_amount: att.tds_amount || 0.0,
+                    gst_rate: att.gst_rate || '',
+                    gst_amount: att.gst_amount || 0.0,
+                    company_voucher_no: att.company_voucher_no || '',
+                    company_voucher_date: att.company_voucher_date || '',
                     date: att.date,
                     bill_no: att.bill_no,
                     proofs: []
@@ -1147,7 +1212,7 @@ window.APReceiptGallery = {
             const is_vendor_claim = (frm_dt === 'Admin Weekly Vendor Claim' || frm_dt === 'Vendor Invoice Claim');
             const is_event_doc = ['Event Master', 'Event Advance Request', 'Event Expense Claim', 'Event Settlement'].includes(frm_dt);
             const is_event_claim = (frm_dt === 'Event Expense Claim');
-            const show_edit_head = is_batch_audit || !is_event_doc;
+            const show_edit_head = (is_batch_audit || !is_event_doc) && !is_vendor_claim;
             const show_edit_type = !is_batch_audit && !is_event_aggregated && (!is_event_doc || is_event_claim);
             const show_replace_receipt = !is_batch_audit && !is_event_aggregated && (!is_event_doc || (frm.doc && frm.doc.docstatus === 0));
             const dynamic_category_label = is_vendor_claim ? 'Vendor Category' : (is_event_claim ? 'Expense Category' : 'Expense Type');
@@ -1205,6 +1270,34 @@ window.APReceiptGallery = {
                             <button type="button" class="btn btn-xs btn-default ap-btn-edit-head" title="Edit Expenses of Head" style="font-size: 10px; font-weight: 700; color: #1d4ed8; padding: 1px 6px; border: 1px solid #bfdbfe; background: #ffffff; border-radius: 4px; cursor: pointer;">
                                 ✏️ Edit
                             </button>
+                        </div>
+                        ` : ''}
+
+                        <!-- Vendor Claim Tax & TDS Audit Pills (Point 4: Replaces Expense Head) -->
+                        ${is_vendor_claim ? `
+                        <div class="ap-vendor-tax-pills" style="display: inline-flex; flex-wrap: wrap; align-items: center; gap: 5px;">
+                            <span style="display: inline-flex; align-items: center; background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 5px; padding: 2px 7px; font-size: 10.5px; font-weight: 700; color: #1e40af;">
+                                Taxable: ₹ ${self.formatINR(active_group.taxable_value || 0)}
+                            </span>
+                            <span style="display: inline-flex; align-items: center; background: #fef3c7; border: 1px solid #fde68a; border-radius: 5px; padding: 2px 7px; font-size: 10.5px; font-weight: 700; color: #92400e;">
+                                TDS %: ${parseFloat(active_group.tds_rate || 0).toFixed(2)}%
+                            </span>
+                            <span style="display: inline-flex; align-items: center; background: #fef2f2; border: 1px solid #fecaca; border-radius: 5px; padding: 2px 7px; font-size: 10.5px; font-weight: 700; color: #b91c1c;">
+                                TDS Amt: ₹ ${self.formatINR(active_group.tds_amount || 0)}
+                            </span>
+                            <span style="display: inline-flex; align-items: center; background: #ecfdf5; border: 1px solid #a7f3d0; border-radius: 5px; padding: 2px 7px; font-size: 10.5px; font-weight: 700; color: #065f46;">
+                                GST %: ${active_group.gst_rate || '0%'}
+                            </span>
+                            <span style="display: inline-flex; align-items: center; background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 5px; padding: 2px 7px; font-size: 10.5px; font-weight: 700; color: #166534;">
+                                GST Amt: ₹ ${self.formatINR(active_group.gst_amount || 0)}
+                            </span>
+                            <span class="ap-company-voucher-pill" style="display: inline-flex; align-items: center; gap: 5px; background: #f5f3ff; border: 1px solid #ddd6fe; border-radius: 5px; padding: 2px 7px; font-size: 10.5px; font-weight: 700; color: #5b21b6;">
+                                📝 Co. Voucher: <span class="ap-active-cv-text">${active_group.company_voucher_no ? active_group.company_voucher_no + (active_group.company_voucher_date ? ' (' + self.formatDate(active_group.company_voucher_date) + ')' : '') : 'Unassigned'}</span>
+                                ${(frappe.session.user === 'Administrator' || frappe.user.has_role(['Accounts L1 Auditor', 'Accounts User', 'Accounts Manager', 'Accounts Director', 'AP Director', 'System Manager'])) ? `
+                                <button type="button" class="btn btn-xs btn-default ap-btn-edit-company-voucher" title="Edit Company Voucher # & Date (Accounts Only)" style="font-size: 9.5px; font-weight: 700; color: #5b21b6; padding: 0px 5px; border: 1px solid #c4b5fd; background: #ffffff; border-radius: 4px; cursor: pointer;">
+                                    ✏️ Edit
+                                </button>` : ''}
+                            </span>
                         </div>
                         ` : ''}
 
@@ -1490,7 +1583,7 @@ window.APReceiptGallery = {
             apply_zoom();
         });
 
-        $main_content.on('wheel', '.ap-image-viewport', function (e) {
+        $main_content.on('wheel', '.ap-image-viewport, .ap-pdf-viewport', function (e) {
             e.preventDefault();
             if (e.originalEvent.deltaY < 0) {
                 zoom_level = Math.min(4.0, Math.round((zoom_level + 0.2) * 100) / 100);
@@ -1561,6 +1654,76 @@ window.APReceiptGallery = {
         });
 
         // In-Modal Expense Head Editor (Syncs Weekly Audit Batch or Standard Claim Row)
+        $main_content.off('click', '.ap-btn-edit-company-voucher').on('click', '.ap-btn-edit-company-voucher', function (e) {
+            e.preventDefault();
+            e.stopPropagation();
+            const active_group = groups[current_group_idx];
+            if (!active_group) return;
+            const cv_dialog = new frappe.ui.Dialog({
+                title: __('Company Voucher Details — Row #') + (active_group.row_idx || (current_group_idx + 1)),
+                fields: [
+                    {
+                        fieldname: 'company_voucher_no',
+                        fieldtype: 'Data',
+                        label: __('Company Voucher #'),
+                        default: active_group.company_voucher_no || ''
+                    },
+                    {
+                        fieldname: 'company_voucher_date',
+                        fieldtype: 'Date',
+                        label: __('Company Voucher Date'),
+                        default: active_group.company_voucher_date || ''
+                    }
+                ],
+                primary_action_label: __('Save Voucher Details'),
+                primary_action(vals) {
+                    const target_row_idx = active_group.row_idx || (current_group_idx + 1);
+                    const apply_local = () => {
+                        active_group.company_voucher_no = (vals.company_voucher_no || '').trim();
+                        active_group.company_voucher_date = vals.company_voucher_date || '';
+                        const disp = active_group.company_voucher_no
+                            ? active_group.company_voucher_no + (active_group.company_voucher_date ? ' (' + self.formatDate(active_group.company_voucher_date) + ')' : '')
+                            : 'Unassigned';
+                        $main_content.find('.ap-active-cv-text').text(disp);
+                        if (frm && frm.doc) {
+                            const tbl = frm.doctype === 'Vendor Invoice Claim' ? 'items' : 'vendor_lines';
+                            const rows = frm.doc[tbl] || [];
+                            const r = rows.find(x => x.idx === target_row_idx) || rows[target_row_idx - 1];
+                            if (r) {
+                                frappe.model.set_value(r.doctype, r.name, 'company_voucher_no', active_group.company_voucher_no);
+                                frappe.model.set_value(r.doctype, r.name, 'company_voucher_date', active_group.company_voucher_date);
+                            }
+                        }
+                    };
+                    if (frm && frm.is_new && frm.is_new()) {
+                        apply_local();
+                        cv_dialog.hide();
+                        frappe.show_alert({ message: __('Company Voucher details updated on row.'), indicator: 'green' });
+                        return;
+                    }
+                    frappe.call({
+                        method: 'ap_automation.services.attachment_service.update_claim_row_company_voucher',
+                        args: {
+                            doctype: frm_dt,
+                            docname: frm_dn,
+                            row_idx: target_row_idx,
+                            company_voucher_no: vals.company_voucher_no || '',
+                            company_voucher_date: vals.company_voucher_date || ''
+                        },
+                        freeze: true,
+                        callback(r) {
+                            if (r && r.message && r.message.status === 'SUCCESS') {
+                                apply_local();
+                                cv_dialog.hide();
+                                frappe.show_alert({ message: __('Company Voucher # & Date saved!'), indicator: 'green' });
+                            }
+                        }
+                    });
+                }
+            });
+            cv_dialog.show();
+        });
+
         $main_content.off('click', '.ap-btn-edit-head').on('click', '.ap-btn-edit-head', function (e) {
             e.stopPropagation();
             const active_group = groups[current_group_idx];
@@ -2098,6 +2261,152 @@ window.APReceiptGallery = {
     }
 })();
 
+// ======================================================================================
+// REUSABLE INLINE GRID ATTACHMENT BUTTONS (Replaces raw /private/files/... & Reload File)
+// Works in BOTH static view AND active/editable row mode; clicking opens Audit Proofs!
+// ======================================================================================
+if (window.APReceiptGallery) {
+    if (!document.getElementById('ap-grid-attach-override-css')) {
+        $('<style id="ap-grid-attach-override-css">').text(`
+            .ap-custom-attach-cell > .field-area,
+            .ap-custom-attach-cell > .static-area {
+                display: none !important;
+            }
+            .ap-custom-attach-cell {
+                display: flex !important;
+                align-items: center !important;
+                justify-content: center !important;
+                padding: 3px 4px !important;
+            }
+            .ap-custom-attach-mount {
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
+                gap: 4px;
+                max-width: 100%;
+            }
+        `).appendTo('head');
+    }
+
+    window.APReceiptGallery.bindGridAttachButtons = function (frm, table_field, field_configs) {
+        if (!frm || !frm.fields_dict || !frm.fields_dict[table_field]) return;
+        const grid = frm.fields_dict[table_field].grid;
+        if (!grid) return;
+
+        const render_all_cells = () => {
+            if (!grid.grid_rows || !grid.grid_rows.length) return;
+            const is_editable = (frm.doc.docstatus === 0) && !frm.fields_dict[table_field].df.read_only;
+
+            grid.grid_rows.forEach((grid_row, idx) => {
+                const row_data = grid_row.doc;
+                const row_elem = grid_row.row;
+                if (!row_data || !row_elem) return;
+
+                (field_configs || []).forEach(cfg => {
+                    const cell = row_elem.find(`.col[data-fieldname="${cfg.fieldname}"], .grid-static-col[data-fieldname="${cfg.fieldname}"]`).first();
+                    if (!cell.length) return;
+
+                    cell.addClass('ap-custom-attach-cell');
+                    let mount = cell.children('.ap-custom-attach-mount');
+                    if (!mount.length) {
+                        mount = $('<div class="ap-custom-attach-mount"></div>');
+                        cell.append(mount);
+                    }
+
+                    const current_val = row_data[cfg.fieldname];
+                    const state_key = (current_val ? String(current_val).trim() : '__empty__') + '|' + (is_editable ? '1' : '0');
+                    if (mount.attr('data-state-key') === state_key && mount.children().length > 0) {
+                        return;
+                    }
+                    mount.attr('data-state-key', state_key).empty();
+
+                    const open_uploader = (e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        new frappe.ui.FileUploader({
+                            doctype: frm.doctype,
+                            docname: frm.doc.name,
+                            folder: 'Home/Attachments',
+                            make_attachments_public: false,
+                            on_success(file_doc) {
+                                frappe.model.set_value(row_data.doctype, row_data.name, cfg.fieldname, file_doc.file_url).then(() => {
+                                    mount.removeAttr('data-state-key');
+                                    setTimeout(render_all_cells, 80);
+                                    if (typeof setup_vendor_receipt_gallery_button === 'function') {
+                                        try { setup_vendor_receipt_gallery_button(frm); } catch (err) {}
+                                    }
+                                });
+                            }
+                        });
+                    };
+
+                    if (current_val && String(current_val).trim()) {
+                        const badge_bg = cfg.badgeBg || '#ecfdf5';
+                        const badge_color = cfg.badgeColor || '#047857';
+                        const badge_border = cfg.badgeBorder || '#a7f3d0';
+                        const view_label = cfg.viewLabel || '📄 View Bill';
+                        const badge = $(`
+                            <div style="display:inline-flex; align-items:center; gap:5px; background:${badge_bg}; border:1px solid ${badge_border}; border-radius:6px; padding:2px 7px; font-size:11px; font-weight:700; color:${badge_color}; max-width:100%;">
+                                <span class="ap-grid-view-proof" style="cursor:pointer; white-space:nowrap;" title="Click to open in Audit Proofs Gallery">${view_label}</span>
+                                ${is_editable ? '<span class="ap-grid-replace-proof" style="cursor:pointer; color:#64748b; font-size:11px; padding-left:4px; border-left:1px solid #cbd5e1;" title="Replace / Upload New File">✏️</span>' : ''}
+                            </div>
+                        `);
+
+                        badge.find('.ap-grid-view-proof').on('click', function (e) {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            if (window.APReceiptGallery && typeof window.APReceiptGallery.show === 'function') {
+                                window.APReceiptGallery.show(frm, { active_index: idx });
+                            } else {
+                                window.open(current_val, '_blank');
+                            }
+                        });
+
+                        badge.find('.ap-grid-replace-proof').on('click', open_uploader);
+                        mount.append(badge);
+                    } else if (is_editable) {
+                        const add_label = cfg.addLabel || '📷 Add Bill';
+                        const add_btn = $(`
+                            <button type="button" class="btn btn-xs btn-default" style="font-size:11px; font-weight:600; padding:2px 8px; border-radius:6px; border:1px dashed #94a3b8; background:#f8fafc; color:#334155; white-space:nowrap;">
+                                ${add_label}
+                            </button>
+                        `);
+                        add_btn.on('click', open_uploader);
+                        mount.append(add_btn);
+                    } else {
+                        mount.append('<span style="color:#94a3b8; font-size:11px;">—</span>');
+                    }
+                });
+            });
+        };
+
+        setTimeout(render_all_cells, 100);
+        setTimeout(render_all_cells, 350);
+        setTimeout(render_all_cells, 800);
+
+        if (!grid._ap_attach_btn_hooked) {
+            grid._ap_attach_btn_hooked = true;
+            const orig_refresh = grid.refresh;
+            grid.refresh = function () {
+                const res = orig_refresh.apply(this, arguments);
+                setTimeout(render_all_cells, 80);
+                return res;
+            };
+            if (typeof grid.add_new_row === 'function') {
+                const orig_add = grid.add_new_row;
+                grid.add_new_row = function () {
+                    const res = orig_add.apply(this, arguments);
+                    setTimeout(render_all_cells, 80);
+                    return res;
+                };
+            }
+            const $wrap = grid.wrapper || $(grid.parent);
+            $wrap.off('click.ap_attach_guard focusin.ap_attach_guard').on('click.ap_attach_guard focusin.ap_attach_guard', function () {
+                setTimeout(render_all_cells, 60);
+            });
+        }
+    };
+}
 
 // ======================================================================================
 // GLOBAL MOBILE ACTION DOCK FOR ALL 15 AP AUTOMATION MODULES & ALL ROLES

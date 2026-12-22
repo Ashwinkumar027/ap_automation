@@ -68,6 +68,12 @@ class VendorInvoiceClaim(APDocument):
     Ensures zero fraud, penny drop lockout enforcement, statutory GST/TDS compliance, and IDFC payout integration.
     """
 
+    def autoname(self):
+        if getattr(self, "name", None):
+            return
+        from ap_automation.services.naming_service import make_ap_autoname
+        self.name = make_ap_autoname(self, "VendorInv")
+
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.flags.ignore_links = True
@@ -718,6 +724,7 @@ class VendorInvoiceClaim(APDocument):
             tot_bill = 0.0
             tot_tds = 0.0
             tot_adv = 0.0
+            tot_adj = 0.0
             tot_ret = 0.0
             tot_net = 0.0
 
@@ -772,8 +779,9 @@ class VendorInvoiceClaim(APDocument):
 
                 # Deductions
                 advance = flt(row.advance_deducted)
+                adjustment = flt(getattr(row, "adjustment_amount", 0.0) or 0.0)
                 retention = flt(row.retention_hold_amount)
-                total_deductions = round(tds_amt + advance + retention, 2)
+                total_deductions = round(tds_amt + advance + adjustment + retention, 2)
 
                 if total_deductions > total_bill:
                     log_and_throw(
@@ -802,6 +810,7 @@ class VendorInvoiceClaim(APDocument):
                 tot_bill += total_bill
                 tot_tds += tds_amt
                 tot_adv += advance
+                tot_adj += adjustment
                 tot_ret += retention
                 tot_net += net_pay
 
@@ -854,7 +863,7 @@ class VendorInvoiceClaim(APDocument):
                     r0.retention_hold_amount = claim_ret
                     r0.amount = round(max(float(r0.total_invoice_amount or 0.0) - float(r0.tds_amount or 0.0) - float(r0.advance_deducted or 0.0) - claim_ret, 0.0), 2)
 
-            tot_net = round(max(tot_bill - tot_tds - tot_adv - tot_ret, 0.0), 2)
+            tot_net = round(max(tot_bill - tot_tds - tot_adv - tot_adj - tot_ret, 0.0), 2)
 
             self.total_lines = len(self.items)
             self.base_amount = round(tot_base, 2)
@@ -1410,7 +1419,7 @@ def get_external_po_details(vendor: str, external_po_number: str, exclude_claim:
 
 
 @frappe.whitelist()
-def dispute_vendor_claim(docname: str, reason_code: str, remarks: str):
+def dispute_vendor_claim(docname: str, reason_code: str, remarks: str, return_to: str = ""):
     """
     Whitelisted API: Flags a vendor claim as Disputed with forensic audit logging.
     Ensures rejection is never silent and remarks are permanently preserved.
@@ -1428,8 +1437,13 @@ def dispute_vendor_claim(docname: str, reason_code: str, remarks: str):
     dispute_msg = f"[{now_str}] Disputed by {user} | Reason: {reason_code} | Remarks: {remarks.strip()}"
     old_variance = doc.match_variance_details or ""
     doc.match_variance_details = f"{dispute_msg}\n{old_variance}".strip()
-    doc.status = "Disputed"
-    doc.workflow_state = f"Returned / Disputed: {reason_code}"
+    rt = (return_to or "").strip()
+    if rt in ("Accounts L1", "Pending Accounts Review"):
+        doc.status = "Pending Accounts Review"
+        doc.workflow_state = f"Returned to Accounts L1: {reason_code}"
+    else:
+        doc.status = "Disputed"
+        doc.workflow_state = f"Returned / Disputed: {reason_code}"
     
     doc.append("approval_trail", {
         "level_number": 0,
@@ -1439,6 +1453,7 @@ def dispute_vendor_claim(docname: str, reason_code: str, remarks: str):
         "action_timestamp": now_ts,
         "remarks": f"[{reason_code}] {remarks.strip()}"
     })
+    doc.flags.ignore_validate = True
     doc.save(ignore_permissions=True)
 
     # Log forensic Error Log in Frappe DB

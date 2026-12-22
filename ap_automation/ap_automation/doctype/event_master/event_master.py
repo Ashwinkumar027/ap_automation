@@ -12,6 +12,12 @@ from ap_automation.services.event_budget_service import (
 
 
 class EventMaster(Document):
+    def autoname(self):
+        if getattr(self, "name", None):
+            return
+        from ap_automation.services.naming_service import make_ap_autoname
+        self.name = make_ap_autoname(self, "Event")
+
     def validate(self):
         """Lifecycle validation hook: computes committed spend and remaining budget."""
         if self.event_spoc and self.get("allowed_departments"):
