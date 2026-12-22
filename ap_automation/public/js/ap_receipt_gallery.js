@@ -2435,6 +2435,16 @@ if (window.APReceiptGallery) {
     style.textContent = `
         .ap-mobile-action-dock { display: none; }
         @media (max-width: 991px) {
+            html, body, .page-body, .layout-main-section, .form-page {
+                overflow-y: auto !important;
+                -webkit-overflow-scrolling: touch !important;
+                touch-action: pan-y !important;
+            }
+            .ap-stepper-container, .form-grid-container {
+                touch-action: pan-x pan-y !important;
+            }
+            .ap-status-banner { gap: 6px !important; }
+            .ap-status-banner .banner-content { flex: 0 1 auto !important; width: 100% !important; min-height: 0 !important; }
             .ap-mobile-action-dock {
                 display: block;
                 margin: 8px 0 12px 0;
@@ -2524,7 +2534,7 @@ if (window.APReceiptGallery) {
 
         $custom_actions.children().each(function () {
             const $child = $(this);
-            if ($child.hasClass('hide') || $child.css('display') === 'none') return;
+            if ($child.hasClass('hide') || $child.attr('style')?.includes('display: none')) return;
 
             if ($child.hasClass('inner-group-button')) {
                 const grp_label = $child.children('button').first().text().trim();
