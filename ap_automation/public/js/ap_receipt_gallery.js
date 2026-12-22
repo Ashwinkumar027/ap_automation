@@ -2409,21 +2409,10 @@ if (window.APReceiptGallery) {
 }
 
 // ======================================================================================
-// GLOBAL MOBILE ACTION BAR FIX & SUBMIT GUARD FOR ALL AP AUTOMATION MODULES
-// 1. Cleanly aligns Title on Row 1 and flush-left uniform Action Buttons on Row 2 on mobile.
-// 2. Clears Frappe's confusing default "Submit" button on AP forms when not dirty
-//    (keeping "Save" when editing and all custom Approve/Reject buttons 100% visible).
+// GLOBAL MOBILE ACTION BAR FIX FOR ALL AP AUTOMATION MODULES
+// Clean 2-column equal-width mobile button grid with crisp alignment & zero overlap.
 // ======================================================================================
 (function inject_ap_mobile_action_bar_css() {
-    const AP_DOCTYPES = new Set([
-        'Vendor Invoice Claim', 'Admin Weekly Vendor Claim',
-        'Employee Reimbursement Claim', 'Pre Travel Request',
-        'Petty Cash Entry', 'AP Purchase Order',
-        'Weekly Accounts Audit Batch', 'Weekly Vendor Payment Batch',
-        'Event Master', 'Event Advance Request',
-        'Event Expense Claim', 'Event Settlement'
-    ]);
-
     const old_s = document.getElementById('ap-mobile-custom-actions-css');
     if (old_s) old_s.remove();
     const style = document.createElement('style');
@@ -2433,18 +2422,17 @@ if (window.APReceiptGallery) {
             .page-head {
                 height: auto !important;
                 position: relative !important;
-                padding: 8px 0 10px 0 !important;
+                padding: 8px 0 12px 0 !important;
                 border-bottom: 1px solid #e5e7eb !important;
             }
-            .page-head .container,
-            .page-head .page-head-content {
+            .page-head .page-head-content,
+            .page-head .page-head-content > .row,
+            .page-head .container > .flex {
                 height: auto !important;
                 min-height: 0 !important;
                 display: flex !important;
                 flex-direction: column !important;
                 align-items: stretch !important;
-                padding-left: 12px !important;
-                padding-right: 12px !important;
                 gap: 8px !important;
             }
             .page-head .page-title {
@@ -2455,9 +2443,8 @@ if (window.APReceiptGallery) {
             }
             .page-head .page-actions {
                 display: flex !important;
-                flex-wrap: wrap !important;
-                align-items: center !important;
-                justify-content: flex-start !important;
+                flex-direction: column !important;
+                align-items: stretch !important;
                 width: 100% !important;
                 margin: 0 !important;
                 padding: 8px 0 0 0 !important;
@@ -2466,60 +2453,45 @@ if (window.APReceiptGallery) {
             }
             .page-head .page-actions .custom-actions.hidden-xs,
             .page-head .page-actions .custom-actions.hidden-md {
-                display: flex !important;
-                flex-wrap: wrap !important;
-                align-items: center !important;
-                justify-content: flex-start !important;
+                display: grid !important;
+                grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
                 gap: 8px !important;
                 width: 100% !important;
                 margin: 0 !important;
                 padding: 0 !important;
             }
-            .page-head .page-actions .inner-group-button {
-                display: inline-flex !important;
+            .page-head .page-actions .custom-actions > .inner-group-button {
+                display: flex !important;
+                width: 100% !important;
                 margin: 0 !important;
                 padding: 0 !important;
             }
-            .page-head .page-actions .custom-actions .btn,
-            .page-head .page-actions .inner-group-button > .btn {
-                display: inline-flex !important;
+            .page-head .page-actions .custom-actions > .btn,
+            .page-head .page-actions .custom-actions > .inner-group-button > .btn {
+                display: flex !important;
                 align-items: center !important;
                 justify-content: center !important;
-                height: 32px !important;
+                width: 100% !important;
+                height: 36px !important;
                 font-size: 12.5px !important;
                 font-weight: 600 !important;
-                padding: 0 12px !important;
+                padding: 0 10px !important;
                 margin: 0 !important;
-                border-radius: 7px !important;
+                border-radius: 8px !important;
                 white-space: nowrap !important;
+                overflow: hidden !important;
+                text-overflow: ellipsis !important;
             }
             .page-head .page-actions .standard-actions {
                 display: flex !important;
                 align-items: center !important;
+                justify-content: flex-end !important;
                 gap: 8px !important;
+                width: 100% !important;
                 margin: 0 !important;
                 padding: 0 !important;
             }
         }
     `;
     document.head.appendChild(style);
-
-    const hide_ap_default_submit = () => {
-        if (!window.cur_frm || !AP_DOCTYPES.has(cur_frm.doctype)) return;
-        const frm = cur_frm;
-        if (frm.perm && frm.perm[0]) frm.perm[0].submit = 0;
-        if (frm.doc && frm.doc.docstatus === 0 && !frm.is_dirty() && frm.page) {
-            const $p = frm.page.btn_primary;
-            if ($p && $p.length && /submit/i.test($p.text().trim()) && !/approval/i.test($p.text().trim())) {
-                frm.page.clear_primary_action();
-                $p.hide();
-            }
-        }
-    };
-    $(document).on('form-refresh page-change', function () {
-        setTimeout(hide_ap_default_submit, 80);
-        setTimeout(hide_ap_default_submit, 350);
-        setTimeout(hide_ap_default_submit, 800);
-    });
-    setTimeout(hide_ap_default_submit, 350);
 })();
