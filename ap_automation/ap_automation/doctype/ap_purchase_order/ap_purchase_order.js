@@ -56,6 +56,7 @@ frappe.ui.form.on('AP Purchase Order', {
         frm.set_df_property('signatory_name', 'read_only', !is_draft);
 
         render_entity_letterhead_banner(frm);
+        render_po_director_guidance_banner(frm);
         render_custom_po_actions(frm);
         update_dynamic_commercial_pills(frm);
         setup_dynamic_signatory_options(frm);
@@ -666,41 +667,49 @@ function render_custom_po_actions(frm) {
         }, __('Actions'));
     }
 
-    // 8. Awaiting Vendor E-Signature Status
+    // 8. Awaiting Vendor E-Signature Status (Clearly labeled FOR VENDOR ONLY)
     if (frm.doc.status === 'Awaiting Vendor E-Signature') {
-        frm.add_custom_button(__('Resend E-Sign Link'), function() {
+        frm.add_custom_button(__('Resend Vendor E-Sign Link (Email to Vendor)'), function() {
             frappe.call({
                 method: 'send_po_to_vendor_for_esign',
                 doc: frm.doc,
                 freeze: true,
-                freeze_message: __('Resending E-Sign Link to Vendor...'),
+                freeze_message: __('Resending Vendor E-Sign Link to External Vendor...'),
                 callback: function() {
-                    frappe.show_alert({ message: __('E-Sign link resent to ' + frm.doc.vendor_email), indicator: 'green' });
+                    frappe.show_alert({ message: __('Vendor E-Sign link resent to ' + frm.doc.vendor_email), indicator: 'green' });
                 }
             });
         }, __('Actions'));
     }
 
-    // 9. Actions menu for link sharing
-    if (frm.doc.vendor_sign_url) {
-        frm.add_custom_button(__('Copy E-Sign Link'), function() {
+    // 9. Actions menu for vendor link sharing (only after internal approval is done)
+    const _is_vendor_sign_stage = ['Awaiting Vendor E-Signature', 'Active PO', 'Completed / Invoiced'].includes(frm.doc.status);
+    const _is_admin_or_spoc = (
+        frappe.session.user === 'Administrator' ||
+        frappe.user.has_role(['System Manager', 'Admin L1 Approver', 'Admin L2 Approver', 'Receptionist']) ||
+        frm.doc.owner === frappe.session.user
+    );
+    if (frm.doc.vendor_sign_url && _is_vendor_sign_stage) {
+        frm.add_custom_button(__('Copy Vendor E-Sign Link (For Vendor Only)'), function() {
             if (navigator.clipboard && navigator.clipboard.writeText) {
                 navigator.clipboard.writeText(frm.doc.vendor_sign_url).then(() => {
                     frappe.show_alert({
-                        message: __('Vendor E-Sign Portal URL copied to clipboard.'),
+                        message: __('External Vendor E-Sign URL copied — share with Vendor only (internal staff should NOT sign).'),
                         indicator: 'green'
-                    }, 5);
+                    }, 6);
                 });
             } else {
                 frappe.prompt([
-                    { fieldname: 'sign_url', fieldtype: 'Small Text', label: 'Vendor Signing URL', default: frm.doc.vendor_sign_url, read_only: 1 }
-                ], null, __('Vendor Signing URL'));
+                    { fieldname: 'sign_url', fieldtype: 'Small Text', label: 'External Vendor Signing URL (For Vendor Only)', default: frm.doc.vendor_sign_url, read_only: 1 }
+                ], null, __('External Vendor Signing URL'));
             }
         }, __('Actions'));
 
-        frm.add_custom_button(__('Open Signing Portal'), function() {
-            window.open(frm.doc.vendor_sign_url, '_blank');
-        }, __('Actions'));
+        if (_is_admin_or_spoc) {
+            frm.add_custom_button(__('Preview Vendor Portal (Vendor Only)'), function() {
+                window.open(frm.doc.vendor_sign_url, '_blank');
+            }, __('Actions'));
+        }
     }
 }
 
@@ -878,4 +887,63 @@ function load_po_advance_summary(frm) {
             }
         }
     });
+}
+
+
+function render_po_director_guidance_banner(frm) {
+    if (!frm || !frm.$wrapper) return;
+    frm.$wrapper.find('.ap-po-director-guidance-banner, .ap-po-vendor-esign-warning').remove();
+
+    const st = frm.doc.status || 'Draft';
+    const internal_stages = [
+        'Pending Assistant Manager Review',
+        'Pending Manager Review',
+        'Pending Admin Manager Review',
+        'Pending HoD Approval'
+    ];
+
+    let banner_html = '';
+    if (internal_stages.includes(st)) {
+        banner_html = `
+            <div class="ap-po-director-guidance-banner" style="margin: 8px 0 12px 0; padding: 12px 14px; border-radius: 10px; background: linear-gradient(135deg, #eff6ff 0%, #fef3c7 100%); border: 1.5px solid #f59e0b; border-left: 5px solid #d97706; color: #1e293b; font-size: 13px; line-height: 1.5; box-shadow: 0 2px 6px rgba(217,119,6,0.12);">
+                <div style="font-weight: 800; color: #92400e; margin-bottom: 3px; font-size: 13.5px;">
+                    ⭐ For Internal Directors &amp; Approvers — Click "Approve" Only (No Signature Needed)
+                </div>
+                <div>
+                    Clicking the <b>Approve</b> button automatically records your official digital approval and timestamp.
+                    <b style="color: #b91c1c;">Do NOT open or sign the Vendor E-Sign Link</b> — that link is strictly for the external Vendor.
+                </div>
+            </div>
+        `;
+    } else if (st === 'Awaiting Vendor E-Signature') {
+        banner_html = `
+            <div class="ap-po-director-guidance-banner" style="margin: 8px 0 12px 0; padding: 12px 14px; border-radius: 10px; background: #fffbeb; border: 1.5px solid #f59e0b; border-left: 5px solid #b45309; color: #78350f; font-size: 13px; line-height: 1.5;">
+                <div style="font-weight: 800; color: #92400e; margin-bottom: 3px; font-size: 13.5px;">
+                    🔒 Internal Approval Complete — Waiting for External Vendor Signature
+                </div>
+                <div>
+                    Internal Directors &amp; Staff do <b>not</b> need to sign here. Your approval &amp; timestamp are already recorded.
+                    Share the <b>Vendor E-Sign Link</b> with the external Vendor only.
+                </div>
+            </div>
+        `;
+    }
+
+    if (banner_html) {
+        const $target = frm.$wrapper.find('.form-layout').first();
+        if ($target.length) {
+            $target.prepend(banner_html);
+        }
+    }
+
+    // Section 13 explicit warning above Vendor Signature Portal Link
+    if (frm.fields_dict && frm.fields_dict.sec_esign && frm.fields_dict.sec_esign.$wrapper) {
+        const sec_warn = `
+            <div class="ap-po-vendor-esign-warning" style="margin: 6px 0 12px 0; padding: 10px 12px; border-radius: 8px; background: #fef2f2; border: 1px solid #fecaca; border-left: 4px solid #dc2626; color: #991b1b; font-size: 12.5px; line-height: 1.45;">
+                <b>⚠️ EXTERNAL VENDOR ONLY:</b> This section &amp; signing link are strictly for the external Vendor to accept the PO.
+                <b>Internal Directors &amp; Employees must NOT open or sign this link</b> — internal approval is captured automatically via the Approve button.
+            </div>
+        `;
+        frm.fields_dict.sec_esign.$wrapper.find('.section-body').prepend(sec_warn);
+    }
 }
