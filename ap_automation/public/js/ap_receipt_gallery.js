@@ -2411,7 +2411,7 @@ if (window.APReceiptGallery) {
 // ======================================================================================
 // GLOBAL MOBILE ACTION BAR FIX FOR ALL AP AUTOMATION MODULES
 // Frappe hides ungrouped custom buttons (.custom-actions.hidden-xs.hidden-md) on mobile.
-// This unhides all Approve / Reject / Submit for Approval buttons cleanly on phones!
+// This expands .page-head height cleanly and lays out all Approve / Reject buttons neatly!
 // ======================================================================================
 (function inject_ap_mobile_action_bar_css() {
     if (document.getElementById('ap-mobile-custom-actions-css')) return;
@@ -2419,9 +2419,27 @@ if (window.APReceiptGallery) {
     style.id = 'ap-mobile-custom-actions-css';
     style.textContent = `
         @media (max-width: 991px) {
-            .page-head .page-actions {
+            .page-head {
+                height: auto !important;
+                position: relative !important;
+                padding-bottom: 8px !important;
+            }
+            .page-head .page-head-content {
+                height: auto !important;
+                min-height: 52px !important;
                 flex-wrap: wrap !important;
+                padding-top: 6px !important;
+                padding-bottom: 6px !important;
                 gap: 6px !important;
+            }
+            .page-head .page-actions {
+                display: flex !important;
+                flex-wrap: wrap !important;
+                align-items: center !important;
+                justify-content: flex-start !important;
+                width: 100% !important;
+                gap: 6px !important;
+                margin-top: 4px !important;
             }
             .page-head .page-actions .custom-actions.hidden-xs,
             .page-head .page-actions .custom-actions.hidden-md {
@@ -2430,8 +2448,6 @@ if (window.APReceiptGallery) {
                 align-items: center !important;
                 gap: 6px !important;
                 width: 100% !important;
-                margin-top: 6px !important;
-                order: 10 !important;
             }
             .page-head .page-actions .custom-actions .btn,
             .page-head .page-actions .custom-actions .inner-group-button {
@@ -2439,6 +2455,7 @@ if (window.APReceiptGallery) {
                 align-items: center !important;
                 font-size: 12px !important;
                 padding: 5px 10px !important;
+                margin: 0 !important;
                 white-space: nowrap !important;
             }
         }
