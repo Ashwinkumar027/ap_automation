@@ -2410,9 +2410,9 @@ if (window.APReceiptGallery) {
 
 // ======================================================================================
 // GLOBAL MOBILE ACTION BAR FIX & SUBMIT GUARD FOR ALL AP AUTOMATION MODULES
-// 1. Cleanly stacks Title on Row 1 and flush-left Action Buttons on Row 2 on mobile.
-// 2. Reliably hides Frappe's confusing default black "Submit" button on AP forms
-//    (keeping "Save" and all custom Approve/Reject buttons 100% visible).
+// 1. Cleanly aligns Title on Row 1 and flush-left uniform Action Buttons on Row 2 on mobile.
+// 2. Clears Frappe's confusing default "Submit" button on AP forms when not dirty
+//    (keeping "Save" when editing and all custom Approve/Reject buttons 100% visible).
 // ======================================================================================
 (function inject_ap_mobile_action_bar_css() {
     const AP_DOCTYPES = new Set([
@@ -2475,14 +2475,20 @@ if (window.APReceiptGallery) {
                 margin: 0 !important;
                 padding: 0 !important;
             }
+            .page-head .page-actions .inner-group-button {
+                display: inline-flex !important;
+                margin: 0 !important;
+                padding: 0 !important;
+            }
             .page-head .page-actions .custom-actions .btn,
-            .page-head .page-actions .custom-actions .inner-group-button {
+            .page-head .page-actions .inner-group-button > .btn {
                 display: inline-flex !important;
                 align-items: center !important;
                 justify-content: center !important;
+                height: 32px !important;
                 font-size: 12.5px !important;
                 font-weight: 600 !important;
-                padding: 6px 12px !important;
+                padding: 0 12px !important;
                 margin: 0 !important;
                 border-radius: 7px !important;
                 white-space: nowrap !important;
@@ -2490,24 +2496,29 @@ if (window.APReceiptGallery) {
             .page-head .page-actions .standard-actions {
                 display: flex !important;
                 align-items: center !important;
-                gap: 6px !important;
+                gap: 8px !important;
                 margin: 0 !important;
+                padding: 0 !important;
             }
         }
     `;
     document.head.appendChild(style);
 
-    // Reliably hide Frappe's default "Submit" primary button on AP forms only
     const hide_ap_default_submit = () => {
         if (!window.cur_frm || !AP_DOCTYPES.has(cur_frm.doctype)) return;
-        const $btn = cur_frm.page && cur_frm.page.btn_primary;
-        if ($btn && $btn.length && $btn.text().trim() === 'Submit') {
-            $btn.hide();
+        const frm = cur_frm;
+        if (frm.doc && frm.doc.docstatus === 0 && !frm.is_dirty() && frm.page) {
+            const $p = frm.page.btn_primary;
+            if ($p && $p.length && /submit/i.test($p.text().trim()) && !/approval/i.test($p.text().trim())) {
+                frm.page.clear_primary_action();
+                $p.hide();
+            }
         }
     };
     $(document).on('form-refresh page-change', function () {
-        setTimeout(hide_ap_default_submit, 50);
-        setTimeout(hide_ap_default_submit, 300);
+        setTimeout(hide_ap_default_submit, 80);
+        setTimeout(hide_ap_default_submit, 350);
+        setTimeout(hide_ap_default_submit, 800);
     });
-    setTimeout(hide_ap_default_submit, 300);
+    setTimeout(hide_ap_default_submit, 350);
 })();
