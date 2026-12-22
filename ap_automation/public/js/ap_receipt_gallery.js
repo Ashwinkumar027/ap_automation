@@ -2516,10 +2516,11 @@ if (window.APReceiptGallery) {
     };
 
     const render_mobile_dock = () => {
-        if (!$('.modal.show:visible').length) {
+        if (!$('.modal.show:visible').length && !$('.body-sidebar-container.expanded').length) {
             document.body.classList.remove('modal-open', 'no-scroll');
-            document.documentElement.style.overflowY = '';
-            document.body.style.overflowY = '';
+            document.documentElement.style.overflow = '';
+            document.body.style.overflow = '';
+            $('.main-section').css('overflow', '');
         }
         if (!window.cur_frm || !cur_frm.$wrapper || !AP_DOCTYPES.has(cur_frm.doctype)) return;
         const frm = cur_frm;
