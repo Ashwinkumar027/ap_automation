@@ -621,15 +621,7 @@ function validate_claim_before_submit(frm) {
             });
             return false;
         }
-        const is_income = row.expense_category === 'Spot Booking (Income)' || flt(row.income_amount) > 0;
-        if (!is_income && !row.receipt_attachment) {
-            frappe.msgprint({
-                title: __('Missing Receipt Proof'),
-                indicator: 'red',
-                message: __(`Row #${i + 1}: Receipt attachment is mandatory before submitting.`)
-            });
-            return false;
-        }
+        // Receipt attachment is optional on Event Expense Claim rows
     }
     return true;
 }
