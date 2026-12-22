@@ -2435,16 +2435,7 @@ if (window.APReceiptGallery) {
     style.textContent = `
         .ap-mobile-action-dock { display: none; }
         @media (max-width: 991px) {
-            html, body {
-                overflow-y: auto !important;
-                overflow-x: clip !important;
-                height: auto !important;
-                -webkit-overflow-scrolling: touch !important;
-            }
-            .page-body, .layout-main-section, .form-page, .form-layout {
-                overflow-y: visible !important;
-                height: auto !important;
-            }
+
             .ap-stepper-container, .form-grid-container {
                 touch-action: pan-x pan-y !important;
             }
