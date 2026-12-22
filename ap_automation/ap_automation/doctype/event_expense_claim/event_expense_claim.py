@@ -272,11 +272,7 @@ class EventExpenseClaim(APDocument):
             for idx, row in enumerate(self.expense_items, start=1):
                 inc_val = flt(getattr(row, "income_amount", 0.0))
                 is_income = inc_val > 0 or getattr(row, "expense_category", None) == "Spot Booking (Income)"
-                has_attachment = bool(getattr(row, "receipt_attachment", None) or getattr(row, "attachments", None))
-                if not is_income and not has_attachment:
-                    raise APValidationError(
-                        f"Row #{idx}: Proof of spend (receipt/invoice attachment) is mandatory."
-                    )
+                # Receipt attachment is optional on Event Expense Claim rows
                 if not getattr(row, "expense_category", None):
                     if is_income:
                         row.expense_category = "Spot Booking (Income)"
