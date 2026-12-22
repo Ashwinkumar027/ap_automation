@@ -1319,8 +1319,9 @@ function apply_petty_cash_styles() {
         .banner-rejected { background: #fef2f2; border: 1.5px solid #fecaca; color: #991b1b; }
 
         @media (max-width: 768px) {
-            .ap-status-banner { flex-direction: column !important; align-items: flex-start !important; padding: 10px 14px !important; }
-            .ap-status-banner .banner-stat { text-align: left !important; margin-top: 4px !important; }
+            .ap-status-banner { flex-direction: column !important; align-items: flex-start !important; padding: 10px 14px !important; gap: 6px !important; }
+            .ap-status-banner .banner-content { flex: 0 1 auto !important; width: 100% !important; min-height: 0 !important; }
+            .ap-status-banner .banner-stat { text-align: left !important; margin-top: 2px !important; }
         }
     `;
 }

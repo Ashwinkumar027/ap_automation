@@ -22,7 +22,7 @@ website_route_rules = [
 
 app_include_js = [
     "/assets/ap_automation/js/ap_expense_type_manager.js?v=20261209a",
-    "/assets/ap_automation/js/ap_receipt_gallery.js?v=20261222e",
+    "/assets/ap_automation/js/ap_receipt_gallery.js?v=20261222f",
     "/assets/ap_automation/js/ap_workspace_dashboard.js?v=20261209a",
     "/assets/ap_automation/js/ap_clarification_thread.js?v=20261209a",
     "/assets/ap_automation/js/ap_listview_enhancements.js?v=20261118a",
