@@ -2409,42 +2409,49 @@ if (window.APReceiptGallery) {
 }
 
 // ======================================================================================
-// GLOBAL MOBILE ACTION BAR FIX FOR ALL AP AUTOMATION MODULES
-// Frappe hides ungrouped custom buttons (.custom-actions.hidden-xs.hidden-md) on mobile.
-// This expands .page-head height cleanly and lays out all Approve / Reject buttons neatly!
+// GLOBAL MOBILE ACTION BAR FIX & SUBMIT GUARD FOR ALL AP AUTOMATION MODULES
+// 1. Cleanly stacks Title on Row 1 and flush-left Action Buttons on Row 2 on mobile.
+// 2. Reliably hides Frappe's confusing default black "Submit" button on AP forms
+//    (keeping "Save" and all custom Approve/Reject buttons 100% visible).
 // ======================================================================================
 (function inject_ap_mobile_action_bar_css() {
-    if (document.getElementById('ap-mobile-custom-actions-css')) return;
+    const AP_DOCTYPES = new Set([
+        'Vendor Invoice Claim', 'Admin Weekly Vendor Claim',
+        'Employee Reimbursement Claim', 'Pre Travel Request',
+        'Petty Cash Entry', 'AP Purchase Order',
+        'Weekly Accounts Audit Batch', 'Weekly Vendor Payment Batch',
+        'Event Master', 'Event Advance Request',
+        'Event Expense Claim', 'Event Settlement'
+    ]);
+
+    const old_s = document.getElementById('ap-mobile-custom-actions-css');
+    if (old_s) old_s.remove();
     const style = document.createElement('style');
     style.id = 'ap-mobile-custom-actions-css';
     style.textContent = `
-
-        /* Hide confusing Frappe default Submit button on AP forms only (Save stays visible) */
-        [data-page-route="Form/Vendor Invoice Claim"] .page-head .page-actions .primary-action[data-label="Submit"],
-        [data-page-route="Form/Admin Weekly Vendor Claim"] .page-head .page-actions .primary-action[data-label="Submit"],
-        [data-page-route="Form/Employee Reimbursement Claim"] .page-head .page-actions .primary-action[data-label="Submit"],
-        [data-page-route="Form/Pre Travel Request"] .page-head .page-actions .primary-action[data-label="Submit"],
-        [data-page-route="Form/Petty Cash Entry"] .page-head .page-actions .primary-action[data-label="Submit"],
-        [data-page-route="Form/AP Purchase Order"] .page-head .page-actions .primary-action[data-label="Submit"],
-        [data-page-route="Form/Weekly Accounts Audit Batch"] .page-head .page-actions .primary-action[data-label="Submit"],
-        [data-page-route="Form/Weekly Vendor Payment Batch"] .page-head .page-actions .primary-action[data-label="Submit"],
-        [data-page-route="Form/Event Master"] .page-head .page-actions .primary-action[data-label="Submit"],
-        [data-page-route="Form/Event Advance Request"] .page-head .page-actions .primary-action[data-label="Submit"],
-        [data-page-route="Form/Event Expense Claim"] .page-head .page-actions .primary-action[data-label="Submit"],
-        [data-page-route="Form/Event Settlement"] .page-head .page-actions .primary-action[data-label="Submit"] { display: none !important; }
         @media (max-width: 991px) {
             .page-head {
                 height: auto !important;
                 position: relative !important;
-                padding-bottom: 8px !important;
+                padding: 8px 0 10px 0 !important;
+                border-bottom: 1px solid #e5e7eb !important;
             }
+            .page-head .container,
             .page-head .page-head-content {
                 height: auto !important;
-                min-height: 52px !important;
-                flex-wrap: wrap !important;
-                padding-top: 6px !important;
-                padding-bottom: 6px !important;
-                gap: 6px !important;
+                min-height: 0 !important;
+                display: flex !important;
+                flex-direction: column !important;
+                align-items: stretch !important;
+                padding-left: 12px !important;
+                padding-right: 12px !important;
+                gap: 8px !important;
+            }
+            .page-head .page-title {
+                width: 100% !important;
+                max-width: 100% !important;
+                margin: 0 !important;
+                padding: 0 !important;
             }
             .page-head .page-actions {
                 display: flex !important;
@@ -2452,27 +2459,55 @@ if (window.APReceiptGallery) {
                 align-items: center !important;
                 justify-content: flex-start !important;
                 width: 100% !important;
-                gap: 6px !important;
-                margin-top: 4px !important;
+                margin: 0 !important;
+                padding: 8px 0 0 0 !important;
+                border-top: 1px solid #f1f5f9 !important;
+                gap: 8px !important;
             }
             .page-head .page-actions .custom-actions.hidden-xs,
             .page-head .page-actions .custom-actions.hidden-md {
                 display: flex !important;
                 flex-wrap: wrap !important;
                 align-items: center !important;
-                gap: 6px !important;
+                justify-content: flex-start !important;
+                gap: 8px !important;
                 width: 100% !important;
+                margin: 0 !important;
+                padding: 0 !important;
             }
             .page-head .page-actions .custom-actions .btn,
             .page-head .page-actions .custom-actions .inner-group-button {
                 display: inline-flex !important;
                 align-items: center !important;
-                font-size: 12px !important;
-                padding: 5px 10px !important;
+                justify-content: center !important;
+                font-size: 12.5px !important;
+                font-weight: 600 !important;
+                padding: 6px 12px !important;
                 margin: 0 !important;
+                border-radius: 7px !important;
                 white-space: nowrap !important;
+            }
+            .page-head .page-actions .standard-actions {
+                display: flex !important;
+                align-items: center !important;
+                gap: 6px !important;
+                margin: 0 !important;
             }
         }
     `;
     document.head.appendChild(style);
+
+    // Reliably hide Frappe's default "Submit" primary button on AP forms only
+    const hide_ap_default_submit = () => {
+        if (!window.cur_frm || !AP_DOCTYPES.has(cur_frm.doctype)) return;
+        const $btn = cur_frm.page && cur_frm.page.btn_primary;
+        if ($btn && $btn.length && $btn.text().trim() === 'Submit') {
+            $btn.hide();
+        }
+    };
+    $(document).on('form-refresh page-change', function () {
+        setTimeout(hide_ap_default_submit, 50);
+        setTimeout(hide_ap_default_submit, 300);
+    });
+    setTimeout(hide_ap_default_submit, 300);
 })();
