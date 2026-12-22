@@ -2444,7 +2444,7 @@ if (window.APReceiptGallery) {
                 touch-action: pan-x pan-y !important;
             }
             .ap-status-banner { gap: 6px !important; }
-            .ap-status-banner .banner-content { flex: 0 1 auto !important; width: 100% !important; min-height: 0 !important; }
+            #petty-cash-status-banner .banner-content, .ap-status-banner .banner-content { flex: none !important; flex-basis: auto !important; height: auto !important; width: 100% !important; min-height: 0 !important; }
             .ap-mobile-action-dock {
                 display: block;
                 margin: 8px 0 12px 0;
