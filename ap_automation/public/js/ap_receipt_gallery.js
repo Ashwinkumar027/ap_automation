@@ -2507,6 +2507,7 @@ if (window.APReceiptGallery) {
     const hide_ap_default_submit = () => {
         if (!window.cur_frm || !AP_DOCTYPES.has(cur_frm.doctype)) return;
         const frm = cur_frm;
+        if (frm.perm && frm.perm[0]) frm.perm[0].submit = 0;
         if (frm.doc && frm.doc.docstatus === 0 && !frm.is_dirty() && frm.page) {
             const $p = frm.page.btn_primary;
             if ($p && $p.length && /submit/i.test($p.text().trim()) && !/approval/i.test($p.text().trim())) {
