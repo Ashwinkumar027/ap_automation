@@ -175,6 +175,12 @@ class EventExpenseClaim(APDocument):
     Controller for Stream B On-Ground Event Expense Claims.
     """
 
+    def autoname(self):
+        if getattr(self, "name", None):
+            return
+        from ap_automation.services.naming_service import make_ap_autoname
+        self.name = make_ap_autoname(self, "EventExp")
+
     def _validate_financial_amounts(self):
         """Allows INR 0.00 only when explicitly returning 100% of an advance via Zero-Spend Refund mode."""
         if frappe.utils.cint(getattr(self, "is_zero_spend_refund", 0)):

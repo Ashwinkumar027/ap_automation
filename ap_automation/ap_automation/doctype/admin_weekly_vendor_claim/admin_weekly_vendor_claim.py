@@ -57,6 +57,12 @@ class AdminWeeklyVendorClaim(Document):
     strict identity validation gates, and 1-click Excel export.
     """
 
+    def autoname(self):
+        if getattr(self, "name", None):
+            return
+        from ap_automation.services.naming_service import make_ap_autoname
+        self.name = make_ap_autoname(self, "AdminWeekly")
+
     def validate(self):
         """Standard lifecycle hook called on document save."""
         self.set_claim_metadata()

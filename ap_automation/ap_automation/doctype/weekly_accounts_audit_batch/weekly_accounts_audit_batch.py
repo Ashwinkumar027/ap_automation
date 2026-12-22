@@ -24,9 +24,10 @@ VALID_ACCOUNTING_HEADS = {
 
 class WeeklyAccountsAuditBatch(Document):
 	def autoname(self):
-		dt = getdate(self.batch_date or nowdate())
-		week_str = dt.strftime('%Y-W%W')
-		self.name = make_autoname(f'WAB-{week_str}-.#####')
+		if getattr(self, "name", None):
+			return
+		from ap_automation.services.naming_service import make_ap_autoname
+		self.name = make_ap_autoname(self, "ReimbBatch", mode="weekly", digits=2)
 
 	def validate(self):
 		"""

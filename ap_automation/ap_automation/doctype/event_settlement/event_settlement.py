@@ -29,6 +29,12 @@ class EventSettlement(APDocument):
     Controller for Post-Event Financial Settlements.
     """
 
+    def autoname(self):
+        if getattr(self, "name", None):
+            return
+        from ap_automation.services.naming_service import make_ap_autoname
+        self.name = make_ap_autoname(self, "EventSettle")
+
     def validate(self):
         """Lifecycle validation hook."""
         validate_event_settlement(self)

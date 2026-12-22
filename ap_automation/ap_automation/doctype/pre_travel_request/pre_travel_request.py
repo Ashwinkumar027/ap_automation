@@ -24,6 +24,12 @@ class PreTravelRequest(Document):
     Stage A Pre-Travel Request Controller.
     """
 
+    def autoname(self):
+        if getattr(self, "name", None):
+            return
+        from ap_automation.services.naming_service import make_ap_autoname
+        self.name = make_ap_autoname(self, "Travel", include_employee=True)
+
     def validate(self):
         """Lifecycle hook executed on document save."""
         self.bind_and_lock_hrms_profile()

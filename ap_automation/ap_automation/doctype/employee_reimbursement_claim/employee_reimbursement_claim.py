@@ -41,6 +41,12 @@ class EmployeeReimbursementClaim(APDocument):
     Unified 5-Category Employee Reimbursement Claim Controller.
     """
 
+    def autoname(self):
+        if getattr(self, "name", None):
+            return
+        from ap_automation.services.naming_service import make_ap_autoname
+        self.name = make_ap_autoname(self, "Reimb", include_employee=True)
+
     def before_validate(self):
         """Clean up empty child rows before mandatory and validation checks."""
         cat = getattr(self, "claim_category", "") or "General Expense"

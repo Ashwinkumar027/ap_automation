@@ -68,6 +68,12 @@ class VendorInvoiceClaim(APDocument):
     Ensures zero fraud, penny drop lockout enforcement, statutory GST/TDS compliance, and IDFC payout integration.
     """
 
+    def autoname(self):
+        if getattr(self, "name", None):
+            return
+        from ap_automation.services.naming_service import make_ap_autoname
+        self.name = make_ap_autoname(self, "VendorInv")
+
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.flags.ignore_links = True

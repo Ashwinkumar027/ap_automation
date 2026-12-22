@@ -110,6 +110,12 @@ class EventAdvanceRequest(APDocument):
     Controller for Event SPOC Advance & Imprest Requests.
     """
 
+    def autoname(self):
+        if getattr(self, "name", None):
+            return
+        from ap_automation.services.naming_service import make_ap_autoname
+        self.name = make_ap_autoname(self, "EventAdv")
+
     def validate(self):
         """Lifecycle validation hook."""
         if not getattr(self, "event", None):
