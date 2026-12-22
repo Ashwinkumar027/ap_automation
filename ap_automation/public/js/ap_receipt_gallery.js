@@ -2409,8 +2409,10 @@ if (window.APReceiptGallery) {
 }
 
 // ======================================================================================
-// GLOBAL MOBILE ACTION BAR FIX FOR ALL AP AUTOMATION MODULES
-// Clean 2-column equal-width mobile button grid with crisp alignment & zero overlap.
+// GLOBAL MOBILE ACTION BAR FIX FOR ALL AP AUTOMATION MODULES & ALL ROLES
+// Ensures every role's respective buttons (Submit, Approve, Reject, Audit Proofs, Excel,
+// ZIP, Reports & Exports, Actions) are directly visible in a clean 2-column mobile grid
+// without ever needing to tap the "..." menu, with unclipped dropdowns.
 // ======================================================================================
 (function inject_ap_mobile_action_bar_css() {
     const old_s = document.getElementById('ap-mobile-custom-actions-css');
@@ -2422,14 +2424,18 @@ if (window.APReceiptGallery) {
             .page-head {
                 height: auto !important;
                 position: relative !important;
+                overflow: visible !important;
+                z-index: 1025 !important;
                 padding: 8px 0 12px 0 !important;
                 border-bottom: 1px solid #e5e7eb !important;
             }
+            .page-head .container,
             .page-head .page-head-content,
             .page-head .page-head-content > .row,
             .page-head .container > .flex {
                 height: auto !important;
                 min-height: 0 !important;
+                overflow: visible !important;
                 display: flex !important;
                 flex-direction: column !important;
                 align-items: stretch !important;
@@ -2445,23 +2451,28 @@ if (window.APReceiptGallery) {
                 display: flex !important;
                 flex-direction: column !important;
                 align-items: stretch !important;
+                overflow: visible !important;
                 width: 100% !important;
                 margin: 0 !important;
                 padding: 8px 0 0 0 !important;
                 border-top: 1px solid #f1f5f9 !important;
                 gap: 8px !important;
             }
+            .page-head .page-actions .custom-actions,
             .page-head .page-actions .custom-actions.hidden-xs,
-            .page-head .page-actions .custom-actions.hidden-md {
+            .page-head .page-actions .custom-actions.hidden-md,
+            .page-head .page-actions .custom-actions.d-none {
                 display: grid !important;
                 grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
                 gap: 8px !important;
+                overflow: visible !important;
                 width: 100% !important;
                 margin: 0 !important;
                 padding: 0 !important;
             }
             .page-head .page-actions .custom-actions > .inner-group-button {
                 display: flex !important;
+                position: relative !important;
                 width: 100% !important;
                 margin: 0 !important;
                 padding: 0 !important;
@@ -2481,6 +2492,17 @@ if (window.APReceiptGallery) {
                 white-space: nowrap !important;
                 overflow: hidden !important;
                 text-overflow: ellipsis !important;
+            }
+            .page-head .page-actions .custom-actions .inner-group-button .dropdown-menu {
+                position: absolute !important;
+                top: 100% !important;
+                left: 0 !important;
+                min-width: 210px !important;
+                max-width: 90vw !important;
+                z-index: 1050 !important;
+                margin-top: 4px !important;
+                box-shadow: 0 10px 25px rgba(15, 23, 42, 0.18) !important;
+                border-radius: 8px !important;
             }
             .page-head .page-actions .standard-actions {
                 display: flex !important;
