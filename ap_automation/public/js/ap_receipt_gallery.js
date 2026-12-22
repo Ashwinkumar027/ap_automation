@@ -2471,16 +2471,17 @@ if (window.APReceiptGallery) {
                 align-items: center;
                 justify-content: center;
                 width: 100%;
-                height: 38px;
-                padding: 0 12px;
+                min-height: 38px;
+                height: auto;
+                padding: 8px 10px;
+                line-height: 1.25;
                 border-radius: 8px;
-                font-size: 13px;
+                font-size: 12.5px;
                 font-weight: 700;
                 border: 1px solid transparent;
                 cursor: pointer;
-                white-space: nowrap;
-                overflow: hidden;
-                text-overflow: ellipsis;
+                white-space: normal;
+                text-align: center;
             }
             .ap-mobile-dock-utils {
                 display: flex;
@@ -2492,8 +2493,10 @@ if (window.APReceiptGallery) {
                 align-items: center;
                 justify-content: center;
                 gap: 4px;
-                height: 32px;
-                padding: 0 11px;
+                min-height: 32px;
+                height: auto;
+                padding: 6px 10px;
+                line-height: 1.25;
                 border-radius: 8px;
                 background: #f8fafc;
                 border: 1px solid #cbd5e1;
@@ -2501,7 +2504,8 @@ if (window.APReceiptGallery) {
                 font-size: 12px;
                 font-weight: 600;
                 cursor: pointer;
-                white-space: nowrap;
+                white-space: normal;
+                text-align: center;
             }
             .ap-mobile-dock-utils .ap-dock-pill:active {
                 background: #e2e8f0;
