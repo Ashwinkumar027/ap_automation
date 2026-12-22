@@ -189,7 +189,7 @@
                 if (is_editable_draft(frm)) {
                     frm.add_custom_button(__('↻ Refresh Master Details'), function() {
                         sync_form_masters(frm, false);
-                    });
+                    }, __('Actions'));
                 }
             }
         });
