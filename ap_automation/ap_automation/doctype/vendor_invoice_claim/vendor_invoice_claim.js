@@ -647,9 +647,10 @@ function render_vendor_claim_approval_buttons(frm) {
 
     // Stage 3: Pending Director Approval
     else if (status === "Pending Director Approval") {
-        let is_dir = (frappe.user.has_role(["AP Director", "Accounts Director"]) && !is_owner) || frappe.session.user === "Administrator";
+        let is_designated_dir = frm.doc.designated_approver && frappe.session.user === frm.doc.designated_approver;
+        let is_dir = ((frappe.user.has_role(["AP Director", "Accounts Director", "Director"]) || is_designated_dir) && !is_owner) || is_admin;
         if (is_dir) {
-            frm.add_custom_button(__('⭐ Approve (Director)'), function() {
+            const trigger_director_approve = function() {
                 frappe.prompt([
                     { fieldname: 'remarks', fieldtype: 'Small Text', label: __('Director Remarks (Optional)') }
                 ], function(values) {
@@ -666,7 +667,18 @@ function render_vendor_claim_approval_buttons(frm) {
                         }
                     });
                 }, __('Executive Director Approval'), __('Sanction & Advance to Accounts'));
-            }).addClass('btn-primary').css({ 'background-color': '#7c3aed', 'border-color': '#6d28d9', 'color': '#fff' });
+            };
+
+            // Replace Frappe's Submit primary button with Approve (Director) on both mobile & desktop
+            if (frm.page && typeof frm.page.set_primary_action === 'function') {
+                frm.page.set_primary_action(__('⭐ Approve (Director)'), trigger_director_approve);
+                if (frm.page.btn_primary) {
+                    frm.page.btn_primary.css({ 'background-color': '#7c3aed', 'border-color': '#6d28d9', 'color': '#fff' });
+                }
+            }
+
+            frm.add_custom_button(__('⭐ Approve (Director)'), trigger_director_approve)
+                .addClass('btn-primary').css({ 'background-color': '#7c3aed', 'border-color': '#6d28d9', 'color': '#fff' });
 
             frm.add_custom_button(__('Return / Reject Claim'), function() {
                 open_vendor_dispute_modal(frm);

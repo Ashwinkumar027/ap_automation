@@ -2407,3 +2407,41 @@ if (window.APReceiptGallery) {
         }
     };
 }
+
+// ======================================================================================
+// GLOBAL MOBILE ACTION BAR FIX FOR ALL AP AUTOMATION MODULES
+// Frappe hides ungrouped custom buttons (.custom-actions.hidden-xs.hidden-md) on mobile.
+// This unhides all Approve / Reject / Submit for Approval buttons cleanly on phones!
+// ======================================================================================
+(function inject_ap_mobile_action_bar_css() {
+    if (document.getElementById('ap-mobile-custom-actions-css')) return;
+    const style = document.createElement('style');
+    style.id = 'ap-mobile-custom-actions-css';
+    style.textContent = `
+        @media (max-width: 991px) {
+            .page-head .page-actions {
+                flex-wrap: wrap !important;
+                gap: 6px !important;
+            }
+            .page-head .page-actions .custom-actions.hidden-xs,
+            .page-head .page-actions .custom-actions.hidden-md {
+                display: flex !important;
+                flex-wrap: wrap !important;
+                align-items: center !important;
+                gap: 6px !important;
+                width: 100% !important;
+                margin-top: 6px !important;
+                order: 10 !important;
+            }
+            .page-head .page-actions .custom-actions .btn,
+            .page-head .page-actions .custom-actions .inner-group-button {
+                display: inline-flex !important;
+                align-items: center !important;
+                font-size: 12px !important;
+                padding: 5px 10px !important;
+                white-space: nowrap !important;
+            }
+        }
+    `;
+    document.head.appendChild(style);
+})();
