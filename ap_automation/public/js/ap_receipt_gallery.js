@@ -2097,3 +2097,92 @@ window.APReceiptGallery = {
         }
     }
 })();
+
+
+// ======================================================================================
+// GLOBAL MOBILE ACTION BAR FIX FOR ALL AP AUTOMATION MODULES
+// Clean 2-column equal-width mobile button grid with crisp alignment & zero overlap.
+// ======================================================================================
+(function inject_ap_mobile_action_bar_css() {
+    const old_s = document.getElementById('ap-mobile-custom-actions-css');
+    if (old_s) old_s.remove();
+    const style = document.createElement('style');
+    style.id = 'ap-mobile-custom-actions-css';
+    style.textContent = `
+        @media (max-width: 991px) {
+            .page-head {
+                height: auto !important;
+                position: relative !important;
+                padding: 8px 0 12px 0 !important;
+                border-bottom: 1px solid #e5e7eb !important;
+            }
+            .page-head .page-head-content,
+            .page-head .page-head-content > .row,
+            .page-head .container > .flex {
+                height: auto !important;
+                min-height: 0 !important;
+                display: flex !important;
+                flex-direction: column !important;
+                align-items: stretch !important;
+                gap: 8px !important;
+            }
+            .page-head .page-title {
+                width: 100% !important;
+                max-width: 100% !important;
+                margin: 0 !important;
+                padding: 0 !important;
+            }
+            .page-head .page-actions {
+                display: flex !important;
+                flex-direction: column !important;
+                align-items: stretch !important;
+                width: 100% !important;
+                margin: 0 !important;
+                padding: 8px 0 0 0 !important;
+                border-top: 1px solid #f1f5f9 !important;
+                gap: 8px !important;
+            }
+            .page-head .page-actions .custom-actions.hidden-xs,
+            .page-head .page-actions .custom-actions.hidden-md {
+                display: grid !important;
+                grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+                gap: 8px !important;
+                width: 100% !important;
+                margin: 0 !important;
+                padding: 0 !important;
+            }
+            .page-head .page-actions .custom-actions > .inner-group-button {
+                display: flex !important;
+                width: 100% !important;
+                margin: 0 !important;
+                padding: 0 !important;
+            }
+            .page-head .page-actions .custom-actions > .btn,
+            .page-head .page-actions .custom-actions > .inner-group-button > .btn {
+                display: flex !important;
+                align-items: center !important;
+                justify-content: center !important;
+                width: 100% !important;
+                height: 36px !important;
+                font-size: 12.5px !important;
+                font-weight: 600 !important;
+                padding: 0 10px !important;
+                margin: 0 !important;
+                border-radius: 8px !important;
+                white-space: nowrap !important;
+                overflow: hidden !important;
+                text-overflow: ellipsis !important;
+            }
+            .page-head .page-actions .standard-actions {
+                display: flex !important;
+                align-items: center !important;
+                justify-content: flex-end !important;
+                gap: 8px !important;
+                width: 100% !important;
+                margin: 0 !important;
+                padding: 0 !important;
+            }
+        }
+    `;
+    document.head.appendChild(style);
+})();
