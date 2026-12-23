@@ -98,7 +98,7 @@ def generate_weekly_accounts_batch(company: str, batch_date: Optional[str] = Non
 
         # Determine primary Expense Head from claim lines (leave empty for Accounts L1 audit if unclassified)
         valid_accounting_heads = {
-            "STAFF WELFARE", "FOOD EXPENSES", "OFFICE EXPENSES", "OFFICE EXPENSES - GROCERY",
+            "STAFF WELFARE", "FOOD EXPENSES", "HOTEL EXPENSES", "OFFICE EXPENSES", "OFFICE EXPENSES - GROCERY",
             "OFFICE EXPENSES - POOJA", "PRINTING & STATIONARY", "COURIER CHARGES",
             "POWER & FUEL EXPENSES", "TRAVEL EXPENSES", "OTHER EXPENSES", "OTHER / VENDOR LEDGER"
         }
@@ -108,9 +108,12 @@ def generate_weekly_accounts_batch(company: str, batch_date: Optional[str] = Non
             WHERE parent = %s AND expense_head IS NOT NULL AND expense_head != ''
             ORDER BY idx ASC
         """, (c.name,), pluck=True)
-        primary_head = ""
-        if line_heads and str(line_heads[0]).strip().upper() in valid_accounting_heads:
-            primary_head = str(line_heads[0]).strip().upper()
+        distinct_valid_heads = []
+        for lh in (line_heads or []):
+            lh_up = str(lh).strip().upper()
+            if lh_up in valid_accounting_heads and lh_up not in distinct_valid_heads:
+                distinct_valid_heads.append(lh_up)
+        primary_head = " + ".join(distinct_valid_heads) if distinct_valid_heads else ""
 
         batch.append("items", {
             "voucher_type": "Employee Reimbursement Claim",
@@ -903,16 +906,42 @@ def update_voucher_expense_head(batch_name: str, voucher_no: str, new_expense_he
 
     batch.save(ignore_permissions=True)
 
-    # Sync to all lines in Employee Reimbursement Claim
+    # Sync intelligently to Employee Reimbursement Claim lines without overwriting distinct Hotel/Food heads
     if frappe.db.exists("Employee Reimbursement Claim", voucher_no):
         claim_doc = frappe.get_doc("Employee Reimbursement Claim", voucher_no)
         old_head = None
+        protected_keywords = ("HOTEL", "LODGING", "ACCOMMODATION", "STAY", "FOOD", "MEAL", "DINNER", "LUNCH")
+        updated_heads = []
         for row in claim_doc.expense_lines:
-            if not old_head and row.expense_head:
-                old_head = row.expense_head
-            row.expense_head = clean_head
+            cur_line_head = str(getattr(row, "expense_head", "") or "").strip().upper()
+            row_desc = f"{getattr(row, 'expense_type', '') or ''} {getattr(row, 'description', '') or ''} {getattr(row, 'merchant_name', '') or ''}".upper()
+            if not old_head and cur_line_head:
+                old_head = cur_line_head
 
-        trail_msg = f"Expense Head updated from '{old_head or 'Unassigned'}' to '{clean_head}' by {user} during Accounts Audit."
+            # Preserve Hotel / Food lines when Accounts sets TRAVEL EXPENSES at voucher level
+            if clean_head.upper() == "TRAVEL EXPENSES":
+                is_hotel_line = ("HOTEL" in cur_line_head) or any(k in row_desc for k in ("HOTEL", "LODGING", "ACCOMMODATION", "RESORT", "OYO", "AIRBNB"))
+                is_food_line = ("FOOD" in cur_line_head)
+                if is_hotel_line:
+                    if not cur_line_head:
+                        row.expense_head = "HOTEL EXPENSES"
+                    updated_heads.append(row.expense_head)
+                    continue
+                if is_food_line:
+                    updated_heads.append(cur_line_head)
+                    continue
+
+            # Only overwrite blank/unclassified lines or lines matching the previous primary head
+            if not cur_line_head or cur_line_head == (old_head or "").upper() or cur_line_head == clean_head.upper():
+                row.expense_head = clean_head
+            updated_heads.append(str(row.expense_head or clean_head).strip().upper())
+
+        distinct_heads = list(dict.fromkeys([h for h in updated_heads if h]))
+        if distinct_heads:
+            found_item.expense_head = " + ".join(distinct_heads)
+            batch.save(ignore_permissions=True)
+
+        trail_msg = f"Expense Head updated from '{old_head or 'Unassigned'}' to '{found_item.expense_head}' by {user} during Accounts Audit."
         if reason:
             trail_msg += f" Reason: {reason}"
 
@@ -1129,7 +1158,7 @@ def fetch_eligible_claims_for_batch(
 
         # Determine Primary Expense Head (leave empty for Accounts L1 audit if unclassified)
         valid_accounting_heads = {
-            "STAFF WELFARE", "FOOD EXPENSES", "OFFICE EXPENSES", "OFFICE EXPENSES - GROCERY",
+            "STAFF WELFARE", "FOOD EXPENSES", "HOTEL EXPENSES", "OFFICE EXPENSES", "OFFICE EXPENSES - GROCERY",
             "OFFICE EXPENSES - POOJA", "PRINTING & STATIONARY", "COURIER CHARGES",
             "POWER & FUEL EXPENSES", "TRAVEL EXPENSES", "OTHER EXPENSES", "OTHER / VENDOR LEDGER"
         }
@@ -1139,9 +1168,12 @@ def fetch_eligible_claims_for_batch(
             WHERE parent = %s AND expense_head IS NOT NULL AND expense_head != ''
             ORDER BY idx ASC
         """, (c.name,), pluck=True)
-        primary_head = ""
-        if line_heads and str(line_heads[0]).strip().upper() in valid_accounting_heads:
-            primary_head = str(line_heads[0]).strip().upper()
+        distinct_valid_heads = []
+        for lh in (line_heads or []):
+            lh_up = str(lh).strip().upper()
+            if lh_up in valid_accounting_heads and lh_up not in distinct_valid_heads:
+                distinct_valid_heads.append(lh_up)
+        primary_head = " + ".join(distinct_valid_heads) if distinct_valid_heads else ""
 
         batch.append("items", {
             "voucher_type": "Employee Reimbursement Claim",
@@ -1380,7 +1412,7 @@ def get_batch_manager_approvals(batch_name: str) -> Dict[str, Any]:
     claims = frappe.get_all(
         "Employee Reimbursement Claim",
         filters={"name": ["in", vouchers]},
-        fields=["name", "department", "reporting_manager", "manager_user_id", "manager_approver", "pre_approval_attachment", "status"],
+        fields=["name", "department", "reporting_manager", "manager_user_id", "manager_approver", "pre_approval_attachment", "status", "claim_remarks", "purpose_of_visit", "claim_category", "is_per_diem_claimed", "per_diem_amount", "dinner_allowance_amount", "total_leg_mileage_amount", "total_toll_parking_amount", "sanctioned_amount", "total_claim_amount"],
     )
 
     trails = frappe.get_all(
@@ -1460,4 +1492,67 @@ def get_batch_manager_approvals(batch_name: str) -> Dict[str, Any]:
                 "pre_approval_attachment": c.pre_approval_attachment or "",
             }
 
+        # Attach Claim Remarks & Separate Travel / Food / Hotel Expense Totals
+        result[c.name]["claim_remarks"] = (getattr(c, "claim_remarks", None) or getattr(c, "purpose_of_visit", None) or "").strip()
+        breakdown = _compute_voucher_expense_split(c)
+        result[c.name]["travel_total"] = breakdown["travel_total"]
+        result[c.name]["food_total"] = breakdown["food_total"]
+        result[c.name]["hotel_total"] = breakdown["hotel_total"]
+        result[c.name]["other_total"] = breakdown["other_total"]
+        result[c.name]["per_diem_amount"] = breakdown["per_diem_amount"]
+
     return result
+
+
+def _compute_voucher_expense_split(claim_row) -> Dict[str, float]:
+    """Computes separate Travel, Food (incl. Per Diem), Hotel, and Other totals for a claim."""
+    v_name = claim_row.name
+    travel_total = 0.0
+    food_total = 0.0
+    hotel_total = 0.0
+    other_total = 0.0
+
+    # 1. Per Diem counts as Food Expenses
+    pd_amt = flt(getattr(claim_row, "per_diem_amount", 0.0)) if getattr(claim_row, "is_per_diem_claimed", 0) else 0.0
+    food_total += pd_amt
+
+    # 2. Client Visit Travel legs count as Travel Expenses
+    cat = str(getattr(claim_row, "claim_category", "") or "")
+    if cat == "Client Visit Travel":
+        travel_total += flt(getattr(claim_row, "total_leg_mileage_amount", 0.0)) + flt(getattr(claim_row, "total_toll_parking_amount", 0.0))
+    elif cat == "Dinner Allowance":
+        food_total += flt(getattr(claim_row, "dinner_allowance_amount", 0.0))
+
+    # 3. Classify each Expense Line individually (never collapsing Hotel into Travel!)
+    lines = frappe.get_all(
+        "Employee Reimbursement Line",
+        filters={"parent": v_name},
+        fields=["expense_head", "expense_type", "description", "merchant_name", "amount"],
+    )
+    hotel_kw = ("HOTEL", "LODGING", "ACCOMMODATION", "STAY", "RESORT", "OYO", "AIRBNB", "ROOM RENT")
+    food_kw = ("FOOD", "MEAL", "DINNER", "LUNCH", "BREAKFAST", "RESTAURANT", "CAFE", "SNACK", "TEA", "COFFEE", "SWIGGY", "ZOMATO", "REFRESHMENT", "TEAM LUNCH")
+    travel_kw = ("TRAVEL", "CAB", "TAXI", "UBER", "OLA", "RAPIDO", "AUTO", "FLIGHT", "AIR", "TRAIN", "RAIL", "BUS", "METRO", "FUEL", "PETROL", "DIESEL", "TOLL", "PARKING", "CONVEYANCE", "MILEAGE", "TICKET")
+
+    for ln in lines:
+        amt = flt(ln.amount)
+        if amt <= 0:
+            continue
+        head = str(ln.expense_head or "").strip().upper()
+        text_blob = f"{head} {ln.expense_type or ''} {ln.description or ''} {ln.merchant_name or ''}".upper()
+
+        if "HOTEL" in head or any(k in text_blob for k in hotel_kw):
+            hotel_total += amt
+        elif "FOOD" in head or cat == "Team Lunch / Outing" or any(k in text_blob for k in food_kw):
+            food_total += amt
+        elif "TRAVEL" in head or any(k in text_blob for k in travel_kw):
+            travel_total += amt
+        else:
+            other_total += amt
+
+    return {
+        "travel_total": round(travel_total, 2),
+        "food_total": round(food_total, 2),
+        "hotel_total": round(hotel_total, 2),
+        "other_total": round(other_total, 2),
+        "per_diem_amount": round(pd_amt, 2),
+    }

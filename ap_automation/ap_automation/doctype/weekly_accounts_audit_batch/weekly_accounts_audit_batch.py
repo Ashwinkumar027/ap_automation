@@ -10,6 +10,7 @@ VALID_ACCOUNTING_HEADS = {
 	"",
 	"STAFF WELFARE",
 	"FOOD EXPENSES",
+	"HOTEL EXPENSES",
 	"OFFICE EXPENSES",
 	"OFFICE EXPENSES - GROCERY",
 	"OFFICE EXPENSES - POOJA",
@@ -22,6 +23,12 @@ VALID_ACCOUNTING_HEADS = {
 }
 
 
+def format_fiscal_week_label(date_val=None) -> str:
+	d = getdate(date_val or nowdate())
+	iso_year, iso_week, _ = d.isocalendar()
+	return f"Week {iso_week:02d} ({iso_year}-W{iso_week:02d})"
+
+
 class WeeklyAccountsAuditBatch(Document):
 	def autoname(self):
 		if getattr(self, "name", None):
@@ -31,12 +38,23 @@ class WeeklyAccountsAuditBatch(Document):
 
 	def validate(self):
 		"""
-		Bulletproof Fail-Safe:
-		Ensures any raw or unclassified line item has expense_head sanitized to '' (blank),
-		allowing unclassified intake during Admin stages without triggering Frappe Select validation errors.
-		Accounts L1 will officially classify the expense head during Stage 4 Accounts Audit.
+		Auto-populate Fiscal Week Label with Week Number (e.g. Week 51 (2026-W51))
+		and sanitize expense_head while preserving valid single or multi-head labels
+		(e.g. 'TRAVEL EXPENSES + HOTEL EXPENSES').
 		"""
+		if getattr(self, "batch_date", None):
+			cur_week = str(getattr(self, "week_number", "") or "").strip()
+			if not cur_week or "Week " not in cur_week:
+				self.week_number = format_fiscal_week_label(self.batch_date)
+
 		for row in getattr(self, "items", []):
-			head = str(getattr(row, "expense_head", "") or "").strip().upper()
-			if head not in VALID_ACCOUNTING_HEADS:
+			raw_head = str(getattr(row, "expense_head", "") or "").strip().upper()
+			if not raw_head:
+				row.expense_head = ""
+				continue
+			parts = [p.strip() for p in raw_head.split("+") if p.strip()]
+			valid_parts = [p for p in parts if p in VALID_ACCOUNTING_HEADS]
+			if valid_parts:
+				row.expense_head = " + ".join(dict.fromkeys(valid_parts))
+			else:
 				row.expense_head = ""

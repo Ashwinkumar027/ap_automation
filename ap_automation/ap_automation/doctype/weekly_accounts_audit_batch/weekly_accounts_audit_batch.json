@@ -65,7 +65,8 @@
    "fieldname": "week_number",
    "fieldtype": "Data",
    "in_list_view": 1,
-   "label": "Fiscal Week Label"
+   "label": "Fiscal Week Label",
+   "description": "Auto-populated with ISO Week Number (e.g. Week 51 (2026-W51))"
   },
   {
    "default": "Pending Admin L1 Review",
@@ -257,7 +258,7 @@
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-10-06 14:21:11.788458",
+ "modified": "2026-12-23 12:41:18.000000",
  "modified_by": "Administrator",
  "module": "AP Automation",
  "name": "Weekly Accounts Audit Batch",

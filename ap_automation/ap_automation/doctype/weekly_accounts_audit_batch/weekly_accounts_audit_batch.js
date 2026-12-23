@@ -23,7 +23,25 @@ function restore_saved_scroll(frm) {
     });
 }
 
+function compute_iso_fiscal_week_label(date_str) {
+    if (!date_str) return '';
+    const d = frappe.datetime.str_to_obj(date_str);
+    if (!d) return '';
+    const target = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
+    const dayNum = target.getUTCDay() || 7;
+    target.setUTCDate(target.getUTCDate() + 4 - dayNum);
+    const yearStart = new Date(Date.UTC(target.getUTCFullYear(), 0, 1));
+    const weekNo = Math.ceil((((target - yearStart) / 86400000) + 1) / 7);
+    const wPad = String(weekNo).padStart(2, '0');
+    return `Week ${wPad} (${target.getUTCFullYear()}-W${wPad})`;
+}
+
 frappe.ui.form.on('Weekly Accounts Audit Batch', {
+    batch_date: function(frm) {
+        if (frm.doc.batch_date) {
+            frm.set_value('week_number', compute_iso_fiscal_week_label(frm.doc.batch_date));
+        }
+    },
     onload: function (frm) {
         apply_batch_styles();
         render_audit_workstation_view(frm);
@@ -748,6 +766,9 @@ function render_audit_workstation_view(frm) {
                         <div style="font-size: 11px; color: #475569; margin-top: 3px;">
                             🏦 <b>${emp.bank_name}</b> | A/C: <code>${maskedAcc}</code> | IFSC: <code>${emp.bank_ifsc}</code>
                         </div>
+                        <div class="ap-emp-expense-split" data-emp-vouchers="${vListStr}" style="display: flex; flex-wrap: wrap; gap: 6px; margin-top: 5px; font-size: 11px;">
+                            <span style="color: #64748b;">⏳ Loading Travel & Food split...</span>
+                        </div>
                     </div>
                     
                     <!-- Employee Actions and Summary Total -->
@@ -777,9 +798,16 @@ function render_audit_workstation_view(frm) {
                             <button type="button" class="btn btn-xs btn-outline-secondary btn-download-emp-zip" 
                                 data-employee="${empNameEsc}" 
                                 data-vouchers="${vListStr}"
-                                style="font-size: 11px; font-weight: 600; padding: 4px 10px; border-radius: 0 4px 4px 0; background: #fff;"
+                                style="font-size: 11px; font-weight: 600; padding: 4px 10px; background: #fff;"
                                 title="Download all attached receipts as ZIP archive">
                                 📦 Receipts ZIP
+                            </button>
+                            <button type="button" class="btn btn-xs btn-outline-danger btn-download-emp-pdf" 
+                                data-employee="${empNameEsc}" 
+                                data-vouchers="${vListStr}"
+                                style="font-size: 11px; font-weight: 600; padding: 4px 10px; border-radius: 0 4px 4px 0; background: #fff;"
+                                title="Download all proofs for this employee as a single merged PDF">
+                                📄 Single PDF
                             </button>
                         </div>
                         
@@ -862,6 +890,7 @@ function render_audit_workstation_view(frm) {
                         <a href="${v.voucher_no ? '/desk/employee-reimbursement-claim/' + encodeURIComponent(v.voucher_no) : '#'}" target="_blank" rel="noopener noreferrer" style="font-weight: 600; color: #2563eb; white-space: nowrap;">
                             ${v.voucher_no} ↗
                         </a>
+                        <div class="ap-voucher-remarks-cell" data-voucher="${v.voucher_no}" style="font-size: 10.5px; color: #475569; max-width: 220px; white-space: normal; line-height: 1.25; margin-top: 2px;"></div>
                     </td>
                     <td style="white-space: nowrap;">${catBadge}</td>
                     <td class="ap-mgr-approval-cell" data-voucher="${v.voucher_no}" style="white-space: nowrap; font-size: 11px; color: #64748b;">⏳ Loading...</td>
@@ -963,6 +992,18 @@ function render_audit_workstation_view(frm) {
         }
     });
 
+    $(wrapper).find('.btn-download-emp-pdf').on('click', function(e) {
+        e.preventDefault();
+        const empName = $(this).data('employee') || 'Employee';
+        const vouchersStr = $(this).data('vouchers') || '';
+        const voucherList = String(vouchersStr).split(',').map(v => v.trim()).filter(Boolean);
+        if (voucherList.length > 0) {
+            const encodedVouchers = encodeURIComponent(JSON.stringify(voucherList));
+            const encodedEmp = encodeURIComponent(empName);
+            window.open(`/api/method/ap_automation.services.attachment_service.download_batch_merged_proofs_pdf?claim_names=${encodedVouchers}&label=${encodedEmp}`, '_blank');
+        }
+    });
+
     // 5. Voucher-level Proofs View Button
     $(wrapper).find('.btn-view-voucher-receipts').on('click', function(e) {
         e.preventDefault();
@@ -1008,6 +1049,43 @@ function render_audit_workstation_view(frm) {
                         `);
                     }
                 });
+
+                // Populate Claim Remarks under each voucher
+                $(wrapper).find('.ap-voucher-remarks-cell').each(function() {
+                    const $rc = $(this);
+                    const vNo = $rc.attr('data-voucher');
+                    const info = map[vNo];
+                    if (info && info.claim_remarks) {
+                        $rc.html(`<span title="${frappe.utils.escape_html(info.claim_remarks)}">📝 ${frappe.utils.escape_html(info.claim_remarks)}</span>`);
+                    }
+                });
+
+                // Populate separate Travel & Food totals per employee
+                $(wrapper).find('.ap-emp-expense-split').each(function() {
+                    const $sp = $(this);
+                    const vList = String($sp.attr('data-emp-vouchers') || '').split(',').map(s => s.trim()).filter(Boolean);
+                    let tSum = 0.0, fSum = 0.0, hSum = 0.0, oSum = 0.0;
+                    vList.forEach(vNo => {
+                        const info = map[vNo];
+                        if (info) {
+                            tSum += parseFloat(info.travel_total || 0);
+                            fSum += parseFloat(info.food_total || 0);
+                            hSum += parseFloat(info.hotel_total || 0);
+                            oSum += parseFloat(info.other_total || 0);
+                        }
+                    });
+                    let pills = `
+                        <span style="background: #e0f2fe; color: #0369a1; border: 1px solid #bae6fd; padding: 2px 8px; border-radius: 99px; font-weight: 700;">🚗 Travel: ₹ ${format_currency(tSum)}</span>
+                        <span style="background: #fef3c7; color: #b45309; border: 1px solid #fde68a; padding: 2px 8px; border-radius: 99px; font-weight: 700;">🍽️ Food: ₹ ${format_currency(fSum)}</span>
+                    `;
+                    if (hSum > 0) {
+                        pills += `<span style="background: #ede9fe; color: #6d28d9; border: 1px solid #ddd6fe; padding: 2px 8px; border-radius: 99px; font-weight: 700;">🏨 Hotel: ₹ ${format_currency(hSum)}</span>`;
+                    }
+                    if (oSum > 0) {
+                        pills += `<span style="background: #f1f5f9; color: #475569; border: 1px solid #cbd5e1; padding: 2px 8px; border-radius: 99px; font-weight: 600;">📌 Other: ₹ ${format_currency(oSum)}</span>`;
+                    }
+                    $sp.html(pills);
+                });
             }
         });
     }
@@ -1032,6 +1110,7 @@ function render_audit_workstation_view(frm) {
                 options: [
                     'STAFF WELFARE',
                     'FOOD EXPENSES',
+                    'HOTEL EXPENSES',
                     'OFFICE EXPENSES',
                     'OFFICE EXPENSES - GROCERY',
                     'OFFICE EXPENSES - POOJA',

@@ -1322,22 +1322,25 @@ def download_batch_jv_audit_excel(batch_name: str):
     align_right = Alignment(horizontal="right", vertical="center")
 
     headers = [
-        "Sr.No", "Employee No", "Name", "Net Pay", "Name As Per Bank Records",
-        "Bank Ac No", "IFSC Code", "Company", "Remarks", "JV", "DATE"
+        "Sr.No", "Employee No", "Name", "Travel Expenses", "Food Expenses", "Hotel / Other", "Net Pay",
+        "Name As Per Bank Records", "Bank Ac No", "IFSC Code", "Company", "Remarks", "JV", "DATE"
     ]
 
     col_widths = {
         "A": 7.0,   # Sr.No
         "B": 15.0,  # Employee No
         "C": 26.0,  # Name
-        "D": 15.0,  # Net Pay
-        "E": 26.0,  # Name As Per Bank Records
-        "F": 22.0,  # Bank Ac No
-        "G": 16.0,  # IFSC Code
-        "H": 12.0,  # Company
-        "I": 42.0,  # Remarks
-        "J": 10.0,  # JV
-        "K": 14.0   # DATE
+        "D": 16.0,  # Travel Expenses
+        "E": 15.0,  # Food Expenses
+        "F": 15.0,  # Hotel / Other
+        "G": 15.0,  # Net Pay
+        "H": 26.0,  # Name As Per Bank Records
+        "I": 22.0,  # Bank Ac No
+        "J": 16.0,  # IFSC Code
+        "K": 12.0,  # Company
+        "L": 44.0,  # Remarks
+        "M": 10.0,  # JV
+        "N": 14.0   # DATE
     }
     for col, width in col_widths.items():
         ws.column_dimensions[col].width = width
@@ -1381,37 +1384,62 @@ def download_batch_jv_audit_excel(batch_name: str):
         c3.font = font_regular
         c3.border = border_thin
 
-        # 4. Net Pay
+        # Split Travel / Food / Hotel+Other for each employee row
+        from ap_automation.services.weekly_accounts_batch_service import _compute_voucher_expense_split
+        split = _compute_voucher_expense_split(claim_doc) if claim_doc else {"travel_total": 0.0, "food_total": 0.0, "hotel_total": 0.0, "other_total": 0.0}
+        travel_amt = flt(split.get("travel_total"))
+        food_amt = flt(split.get("food_total"))
+        hotel_other_amt = round(flt(split.get("hotel_total")) + flt(split.get("other_total")), 2)
+
+        c_trv = ws.cell(row=row_num, column=4, value=travel_amt)
+        c_trv.alignment = align_right
+        c_trv.font = font_regular
+        c_trv.number_format = "#,##0.00"
+        c_trv.border = border_thin
+
+        c_food = ws.cell(row=row_num, column=5, value=food_amt)
+        c_food.alignment = align_right
+        c_food.font = font_regular
+        c_food.number_format = "#,##0.00"
+        c_food.border = border_thin
+
+        c_oth = ws.cell(row=row_num, column=6, value=hotel_other_amt)
+        c_oth.alignment = align_right
+        c_oth.font = font_regular
+        c_oth.number_format = "#,##0.00"
+        c_oth.border = border_thin
+
+        # 7. Net Pay
         amount = flt(it.sanctioned_amount or it.claimed_amount or (claim_doc.net_payable_amount if claim_doc else 0.0))
-        c4 = ws.cell(row=row_num, column=4, value=amount)
+        c4 = ws.cell(row=row_num, column=7, value=amount)
         c4.alignment = align_right
-        c4.font = font_regular
+        c4.font = font_bold
         c4.number_format = "#,##0.00"
         c4.border = border_thin
 
-        # 5. Name As Per Bank Records
+        # 8. Name As Per Bank Records
         bank_holder_name = (claim_doc.get("bank_account_name") if claim_doc else "") or emp_name
-        c5 = ws.cell(row=row_num, column=5, value=bank_holder_name)
+        c5 = ws.cell(row=row_num, column=8, value=bank_holder_name)
         c5.alignment = align_left
         c5.font = font_regular
         c5.border = border_thin
 
-        # 6. Bank Ac No (Explicitly formatted as text string)
+        # 9. Bank Ac No (Explicitly formatted as text string)
         ac_no = str(it.bank_account_number or (claim_doc.bank_account_number if claim_doc else "") or "").strip()
-        c6 = ws.cell(row=row_num, column=6, value=ac_no)
+        c6 = ws.cell(row=row_num, column=9, value=ac_no)
         c6.alignment = align_left
         c6.number_format = "@"
         c6.font = font_regular
         c6.border = border_thin
 
-        # 7. IFSC Code
+        # 10. IFSC Code
         ifsc = str(it.bank_ifsc or (claim_doc.bank_ifsc_code if claim_doc else "") or "").strip().upper()
-        c7 = ws.cell(row=row_num, column=7, value=ifsc)
+        c7 = ws.cell(row=row_num, column=10, value=ifsc)
         c7.alignment = align_center
         c7.font = font_regular
         c7.border = border_thin
 
-        # 8. Company
+        # 11. Company
         comp = (claim_doc.company if claim_doc else "") or "ACM"
         # If long company name, derive short abbreviation
         if "quanti" in comp.lower():
@@ -1420,7 +1448,7 @@ def download_batch_jv_audit_excel(batch_name: str):
             comp_abbr = "".join([w[0].upper() for w in comp.split() if w])[:4]
         else:
             comp_abbr = comp.upper()
-        c8 = ws.cell(row=row_num, column=8, value=comp_abbr)
+        c8 = ws.cell(row=row_num, column=11, value=comp_abbr)
         c8.alignment = align_center
         c8.font = font_regular
         c8.border = border_thin
@@ -1430,7 +1458,7 @@ def download_batch_jv_audit_excel(batch_name: str):
         remarks_text = f"{cat.upper()} REIMBURSEMENT"
         if "REIMBURSEMENT REIMBURSEMENT" in remarks_text:
             remarks_text = remarks_text.replace("REIMBURSEMENT REIMBURSEMENT", "REIMBURSEMENT")
-        c9 = ws.cell(row=row_num, column=9, value=remarks_text)
+        c9 = ws.cell(row=row_num, column=12, value=remarks_text)
         c9.alignment = align_left
         c9.font = font_regular
         c9.border = border_thin
@@ -1440,7 +1468,7 @@ def download_batch_jv_audit_excel(batch_name: str):
         # If numeric, store as integer or clean string
         if str(jv_val).strip().isdigit():
             jv_val = int(str(jv_val).strip())
-        c10 = ws.cell(row=row_num, column=10, value=jv_val)
+        c10 = ws.cell(row=row_num, column=13, value=jv_val)
         c10.alignment = align_center
         c10.font = font_bold
         c10.border = border_thin
@@ -1448,7 +1476,7 @@ def download_batch_jv_audit_excel(batch_name: str):
         # 11. DATE
         raw_date = it.jv_date or (claim_doc.jv_date if claim_doc else None) or batch.batch_date or nowdate()
         date_str = getdate(raw_date).strftime("%d-%m-%Y")
-        c11 = ws.cell(row=row_num, column=11, value=date_str)
+        c11 = ws.cell(row=row_num, column=14, value=date_str)
         c11.alignment = align_center
         c11.font = font_regular
         c11.border = border_thin

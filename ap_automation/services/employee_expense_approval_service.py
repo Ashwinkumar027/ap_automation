@@ -124,6 +124,13 @@ def submit_claim(voucher_name: str) -> Dict[str, Any]:
     if getattr(doc, "is_resubmission", 0) and getattr(doc, "rejected_at_stage", None):
         return resubmit_claim_smart(voucher_name)
 
+    # 0. Mandatory Claim Remarks / Reason for Expense check
+    claim_remarks = str(getattr(doc, "claim_remarks", "") or "").strip()
+    if len(claim_remarks) < 5:
+        raise APValidationError(
+            "Please mention why you are claiming these expenses in the 'Claim Remarks / Reason for Expense' field (minimum 5 characters) before submitting."
+        )
+
     # 1. Run full document validation
     doc.validate()
 

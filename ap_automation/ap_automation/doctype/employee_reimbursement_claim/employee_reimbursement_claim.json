@@ -14,6 +14,7 @@
   "company",
   "department",
   "claim_category",
+  "claim_remarks",
   "cb_claim",
   "posting_date",
   "status",
@@ -180,6 +181,13 @@
    "reqd": 1
   },
   {
+   "fieldname": "claim_remarks",
+   "fieldtype": "Small Text",
+   "label": "Claim Remarks / Reason for Expense",
+   "description": "Mandatory before submitting: explain why you are claiming these expenses.",
+   "in_list_view": 0
+  },
+  {
    "fieldname": "cb_claim",
    "fieldtype": "Column Break"
   },
@@ -313,46 +321,53 @@
    "label": "Claim Daily Food Per Diem"
   },
   {
-   "default": "1",
+   "default": "0",
    "fieldname": "per_diem_days",
    "fieldtype": "Int",
-   "label": "Per Diem Days"
+   "label": "Per Diem Days",
+   "depends_on": "eval:doc.is_per_diem_claimed"
   },
   {
-   "default": "1",
+   "default": "0",
    "fieldname": "claim_breakfast",
    "fieldtype": "Check",
-   "label": "Breakfast (INR 100)"
+   "label": "Breakfast (INR 100)",
+   "depends_on": "eval:doc.is_per_diem_claimed"
   },
   {
-   "default": "1",
+   "default": "0",
    "fieldname": "claim_lunch",
    "fieldtype": "Check",
-   "label": "Lunch (INR 200)"
+   "label": "Lunch (INR 200)",
+   "depends_on": "eval:doc.is_per_diem_claimed"
   },
   {
-   "default": "1",
+   "default": "0",
    "fieldname": "claim_dinner",
    "fieldtype": "Check",
-   "label": "Dinner (INR 200)"
+   "label": "Dinner (INR 200)",
+   "depends_on": "eval:doc.is_per_diem_claimed"
   },
   {
    "fieldname": "per_diem_meals_note",
    "fieldtype": "Data",
-   "label": "Meals Provided Remarks (Optional)"
+   "label": "Meals Provided Remarks (Optional)",
+   "depends_on": "eval:doc.is_per_diem_claimed"
   },
   {
    "fieldname": "per_diem_breakdown",
    "fieldtype": "Table",
    "label": "Flexible Daily Meal Breakdown",
-   "options": "Employee Per Diem Day"
+   "options": "Employee Per Diem Day",
+   "depends_on": "eval:doc.is_per_diem_claimed"
   },
   {
-   "default": "500",
+   "default": "0",
    "fieldname": "per_diem_amount",
    "fieldtype": "Currency",
    "label": "Total Food Per Diem (INR)",
-   "read_only": 1
+   "read_only": 1,
+   "depends_on": "eval:doc.is_per_diem_claimed"
   },
   {
    "default": "0",
@@ -892,7 +907,7 @@
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-12-23 12:15:00.000000",
+ "modified": "2026-12-23 12:41:18.000000",
  "modified_by": "Administrator",
  "module": "AP Automation",
  "name": "Employee Reimbursement Claim",

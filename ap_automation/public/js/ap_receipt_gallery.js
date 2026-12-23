@@ -805,6 +805,8 @@ window.APReceiptGallery = {
                 file_name: file_name,
                 is_image: is_img,
                 is_pdf: is_pdf,
+                is_virtual_card: Boolean(att.is_virtual_card),
+                per_diem_html: att.per_diem_html || '',
                 extension: ext
             };
         });
@@ -954,7 +956,7 @@ window.APReceiptGallery = {
                     border: ${is_selected ? '2px solid #8b5cf6' : '1px solid #e2e8f0'};
                     box-shadow: ${is_selected ? '0 2px 8px rgba(139, 92, 246, 0.25)' : 'none'};
                 ">
-                    <div style="font-size: 22px; flex-shrink: 0;">${group.proofs[0] && group.proofs[0].is_pdf ? '📄' : '🧾'}</div>
+                    <div style="font-size: 22px; flex-shrink: 0;">${group.proofs[0] && group.proofs[0].is_virtual_card ? '🍽️' : (group.proofs[0] && group.proofs[0].is_pdf ? '📄' : '🧾')}</div>
                     <div style="flex: 1; min-width: 0; overflow: hidden;">
                         <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px;">
                             <span class="ap-thumb-title-text" style="font-size: 13px; font-weight: 700; color: #1e293b; white-space: nowrap; text-overflow: ellipsis; overflow: hidden;" title="${row_title}">
@@ -1140,7 +1142,19 @@ window.APReceiptGallery = {
                 `;
             } else {
                 // Single View
-                if (active_att.is_image) {
+                if (active_att.is_virtual_card && active_att.per_diem_html) {
+                    preview_content = `
+                        <div style="display: flex; justify-content: center; align-items: flex-start; background: #f1f5f9; border-radius: 8px; overflow-y: auto; height: 570px; padding: 20px; position: relative;">
+                            ${active_att.per_diem_html}
+                            ${current_group_idx > 0 ? `
+                                <button type="button" class="ap-nav-floating-prev" title="Previous Row (Row #${current_group_idx})" style="position: absolute; left: 14px; top: 50%; transform: translateY(-50%); width: 42px; height: 42px; border-radius: 50%; background: rgba(15, 23, 42, 0.75); color: #ffffff; border: 2px solid rgba(255, 255, 255, 0.4); font-size: 26px; line-height: 1; display: flex; align-items: center; justify-content: center; cursor: pointer; z-index: 20;">‹</button>
+                            ` : ''}
+                            ${current_group_idx < groups.length - 1 ? `
+                                <button type="button" class="ap-nav-floating-next" title="Next Row (Row #${current_group_idx + 2})" style="position: absolute; right: 14px; top: 50%; transform: translateY(-50%); width: 42px; height: 42px; border-radius: 50%; background: rgba(15, 23, 42, 0.75); color: #ffffff; border: 2px solid rgba(255, 255, 255, 0.4); font-size: 26px; line-height: 1; display: flex; align-items: center; justify-content: center; cursor: pointer; z-index: 20;">›</button>
+                            ` : ''}
+                        </div>
+                    `;
+                } else if (active_att.is_image) {
                     preview_content = `
                         <div class="ap-image-viewport" style="display: flex; justify-content: center; align-items: center; background: #0f172a; border-radius: 8px; overflow: hidden; height: 570px; padding: 16px; position: relative; user-select: none; cursor: default;">
                             <img class="ap-preview-img" src="${target_url}" alt="${active_att.merchant}" style="max-width: 100%; max-height: 100%; object-fit: contain; box-shadow: 0 4px 20px rgba(0,0,0,0.5); border-radius: 4px; transform-origin: center center; transition: transform 0.15s ease;" 
