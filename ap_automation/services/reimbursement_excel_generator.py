@@ -625,6 +625,27 @@ def generate_consolidated_employee_excel_bytes(claim_names: Any, employee_name: 
                         "company": doc_company
                     })
                     global_sno += 1
+                # Include Food Per Diem row if claimed on Client Visit Travel
+                if getattr(doc, "is_per_diem_claimed", 0) and flt(getattr(doc, "per_diem_amount", 0.0)) > 0:
+                    pd_days = int(getattr(doc, "per_diem_days", 0) or 0)
+                    pd_desc = f"Daily Food Per Diem ({pd_days} days)" if pd_days else "Daily Food Per Diem Allowance"
+                    pd_rem = getattr(doc, "per_diem_meals_note", None) or "Per Diem Allowance"
+                    all_lines.append({
+                        "sno": global_sno,
+                        "voucher": v_no,
+                        "emp_id": doc_emp_id,
+                        "emp_name": doc_emp_name,
+                        "bank_name": doc_bank_name,
+                        "bank_ac_no": doc_ac_no,
+                        "ifsc_code": doc_ifsc,
+                        "category": "FOOD PER DIEM",
+                        "date": formatdate(doc.posting_date, "dd-mm-yyyy") if doc.posting_date else "",
+                        "desc": pd_desc,
+                        "amount": flt(doc.per_diem_amount),
+                        "remarks": pd_rem,
+                        "company": doc_company
+                    })
+                    global_sno += 1
             else:
                 all_lines.append({
                     "sno": global_sno,
@@ -638,7 +659,7 @@ def generate_consolidated_employee_excel_bytes(claim_names: Any, employee_name: 
                     "date": formatdate(doc.posting_date, "dd-mm-yyyy") if doc.posting_date else "",
                     "desc": f"Client Travel: {doc.client_name or ''}",
                     "amount": flt(doc.total_claim_amount or 0.0),
-                    "remarks": getattr(doc, "remarks", None) or getattr(doc, "purpose_or_remarks", None) or "",
+                    "remarks": getattr(doc, "claim_remarks", None) or getattr(doc, "remarks", None) or getattr(doc, "purpose_or_remarks", None) or "",
                     "company": doc_company
                 })
                 global_sno += 1
@@ -668,7 +689,30 @@ def generate_consolidated_employee_excel_bytes(claim_names: Any, employee_name: 
                         "company": doc_company
                     })
                     global_sno += 1
+                # Include Food Per Diem row if claimed alongside Expense Lines so Consolidated & Full Batch totals match Sanctioned Total
+                if getattr(doc, "is_per_diem_claimed", 0) and flt(getattr(doc, "per_diem_amount", 0.0)) > 0:
+                    pd_days = int(getattr(doc, "per_diem_days", 0) or 0)
+                    pd_desc = f"Daily Food Per Diem ({pd_days} days)" if pd_days else "Daily Food Per Diem Allowance"
+                    pd_rem = getattr(doc, "per_diem_meals_note", None) or "Per Diem Allowance"
+                    all_lines.append({
+                        "sno": global_sno,
+                        "voucher": v_no,
+                        "emp_id": doc_emp_id,
+                        "emp_name": doc_emp_name,
+                        "bank_name": doc_bank_name,
+                        "bank_ac_no": doc_ac_no,
+                        "ifsc_code": doc_ifsc,
+                        "category": "FOOD PER DIEM",
+                        "date": formatdate(doc.posting_date, "dd-mm-yyyy") if doc.posting_date else "",
+                        "desc": pd_desc,
+                        "amount": flt(doc.per_diem_amount),
+                        "remarks": pd_rem,
+                        "company": doc_company
+                    })
+                    global_sno += 1
             else:
+                is_pd_only = bool(getattr(doc, "is_per_diem_claimed", 0) and flt(getattr(doc, "per_diem_amount", 0.0)) > 0)
+                pd_days = int(getattr(doc, "per_diem_days", 0) or 0)
                 all_lines.append({
                     "sno": global_sno,
                     "voucher": v_no,
@@ -677,11 +721,11 @@ def generate_consolidated_employee_excel_bytes(claim_names: Any, employee_name: 
                     "bank_name": doc_bank_name,
                     "bank_ac_no": doc_ac_no,
                     "ifsc_code": doc_ifsc,
-                    "category": cat,
+                    "category": "FOOD PER DIEM" if is_pd_only else cat,
                     "date": formatdate(doc.posting_date, "dd-mm-yyyy") if doc.posting_date else "",
-                    "desc": cat,
+                    "desc": (f"Daily Food Per Diem ({pd_days} days)" if pd_days else "Daily Food Per Diem Allowance") if is_pd_only else cat,
                     "amount": flt(doc.total_claim_amount or 0.0),
-                    "remarks": getattr(doc, "remarks", None) or getattr(doc, "purpose_or_remarks", None) or "",
+                    "remarks": (getattr(doc, "per_diem_meals_note", None) or "Per Diem Allowance") if is_pd_only else (getattr(doc, "claim_remarks", None) or getattr(doc, "remarks", None) or getattr(doc, "purpose_or_remarks", None) or ""),
                     "company": doc_company
                 })
                 global_sno += 1
