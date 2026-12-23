@@ -1130,13 +1130,21 @@ frappe.ui.form.on('Employee Reimbursement Claim', {
 
     add_reject_button: function(frm) {
         frm.add_custom_button(__('❌ Reject / Return Claim'), function() {
+            const can_return_l1 = (
+                frappe.session.user === 'Administrator' ||
+                frappe.user.has_role(['Accounts Director', 'AP Director', 'Accounts Manager', 'System Manager']) ||
+                ['Pending Accounts L2', 'Pending Director L2 Sanction', 'L1 Verified', 'Approved for Payment'].includes(frm.doc.status)
+            );
+            const action_opts = can_return_l1
+                ? ['Return to Accounts L1 (Gokul)', 'Return to Receptionist', 'Return to Employee for Correction', 'Reject Permanently']
+                : ['Return to Employee for Correction', 'Return to Receptionist', 'Return to Accounts L1 (Gokul)', 'Reject Permanently'];
             frappe.prompt([
                 {
                     fieldname: 'action_type',
                     fieldtype: 'Select',
                     label: __('Review Action'),
-                    options: ['Return to Employee for Correction', 'Reject Permanently'],
-                    default: 'Return to Employee for Correction',
+                    options: action_opts,
+                    default: can_return_l1 ? 'Return to Accounts L1 (Gokul)' : 'Return to Employee for Correction',
                     reqd: 1
                 },
                 {
@@ -1146,7 +1154,10 @@ frappe.ui.form.on('Employee Reimbursement Claim', {
                     reqd: 1
                 }
             ], function(values) {
-                const return_to = (values.action_type === 'Return to Employee for Correction') ? 'Employee' : 'REJECT';
+                let return_to = 'Employee';
+                if (values.action_type === 'Return to Accounts L1 (Gokul)') return_to = 'Accounts L1';
+                else if (values.action_type === 'Return to Receptionist') return_to = 'Receptionist';
+                else if (values.action_type === 'Reject Permanently') return_to = 'REJECT';
 
                 frappe.call({
                     method: 'ap_automation.services.employee_expense_approval_service.reject_claim_flexible',
@@ -1170,6 +1181,42 @@ frappe.ui.form.on('Employee Reimbursement Claim', {
 
     setup_receipt_gallery_and_tools: function(frm) {
         if (frm.is_new()) return;
+
+        // Render Reporting Manager / Department Approval Verification Card for Finance & Accounts
+        if (frm.$wrapper) {
+            frm.$wrapper.find('.ap-reimb-mgr-approval-card').remove();
+            const trail = frm.doc.approval_trail || [];
+            const mgr_row = trail.find(t =>
+                ['APPROVED', 'VERIFIED'].includes(String(t.action || '').toUpperCase()) &&
+                (/manager|hod|department/i.test(String(t.level_name || '')) || cint(t.level_number) === 1)
+            );
+            const dept = frappe.utils.escape_html(frm.doc.department || 'Not Specified');
+            const mgr_name = frappe.utils.escape_html(
+                (mgr_row && mgr_row.action_taken_by) || frm.doc.manager_approver || frm.doc.manager_user_id || frm.doc.reporting_manager || 'Not Mapped'
+            );
+            const ts = mgr_row && mgr_row.action_timestamp ? frappe.datetime.str_to_user(mgr_row.action_timestamp) : '';
+            const rem = mgr_row && mgr_row.remarks ? frappe.utils.escape_html(mgr_row.remarks) : '';
+            const pre_link = frm.doc.pre_approval_attachment
+                ? `<a href="${frm.doc.pre_approval_attachment}" target="_blank" style="margin-left:10px;font-weight:700;color:#1d4ed8;text-decoration:underline;">📎 View Pre-Approval Proof</a>`
+                : '';
+
+            const card_html = mgr_row ? `
+                <div class="ap-reimb-mgr-approval-card" style="margin: 8px 0 12px 0; padding: 10px 14px; border-radius: 9px; background: #f0fdf4; border: 1px solid #86efac; border-left: 4px solid #16a34a; color: #14532d; font-size: 12.5px; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px;">
+                    <div>
+                        <span style="font-weight: 800;">✅ Reporting Manager / Dept Approved:</span>
+                        <b>${mgr_name}</b> &nbsp;|&nbsp; Dept: <b>${dept}</b>${ts ? ` &nbsp;|&nbsp; Approved On: <b>${ts}</b>` : ''}${pre_link}
+                        ${rem ? `<div style="margin-top: 3px; color: #166534; font-size: 12px;">💬 Manager Remarks: "${rem}"</div>` : ''}
+                    </div>
+                </div>
+            ` : `
+                <div class="ap-reimb-mgr-approval-card" style="margin: 8px 0 12px 0; padding: 9px 14px; border-radius: 9px; background: #fffbeb; border: 1px solid #fde68a; border-left: 4px solid #d97706; color: #78350f; font-size: 12.5px;">
+                    <span style="font-weight: 800;">⏳ Reporting Manager / Dept Approval:</span>
+                    Manager: <b>${mgr_name}</b> &nbsp;|&nbsp; Dept: <b>${dept}</b> &nbsp;|&nbsp; Status: <b>${frappe.utils.escape_html(frm.doc.status || 'Draft')}</b>${pre_link}
+                </div>
+            `;
+            const $fl = frm.$wrapper.find('.form-layout').first();
+            if ($fl.length) $fl.prepend(card_html);
+        }
 
         // Extract attachments for top bar view button
         let atts = [];

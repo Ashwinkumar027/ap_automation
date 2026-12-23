@@ -449,6 +449,31 @@ function setup_batch_action_buttons(frm) {
                 });
             }, __('Accounts Director Authorization'), __('Approve & Queue for Payment'));
         }).addClass('btn-success');
+
+        frm.add_custom_button(__('↩️ Return Batch to Accounts L1 (Gokul)'), function() {
+            frappe.prompt([
+                {
+                    fieldname: 'remarks',
+                    fieldtype: 'Small Text',
+                    label: __('Comments for Accounts L1 (Gokul)'),
+                    reqd: 1,
+                    placeholder: __('State what needs to be re-verified by Accounts L1...')
+                }
+            ], function(values) {
+                frappe.call({
+                    method: 'ap_automation.services.weekly_accounts_batch_service.return_batch_to_accounts_l1',
+                    args: { batch_name: frm.doc.name, remarks: values.remarks },
+                    freeze: true,
+                    freeze_message: __('Returning Batch to Accounts L1...'),
+                    callback: function(r) {
+                        if (r.message && r.message.status === 'SUCCESS') {
+                            frappe.show_alert({ message: r.message.message, indicator: 'orange' });
+                            reload_preserving_scroll(frm);
+                        }
+                    }
+                });
+            }, __('↩️ Return Batch to Accounts L1'), __('Return to Accounts L1'));
+        }).addClass('btn-danger');
     }
 
     // 3. Payment Releaser Action: Release Payout
@@ -772,6 +797,7 @@ function render_audit_workstation_view(frm) {
                         <tr style="background: #f1f5f9; color: #475569;">
                             <th style="min-width: 165px; white-space: nowrap;">Voucher #</th>
                             <th style="min-width: 110px; white-space: nowrap;">Category</th>
+                            <th style="min-width: 175px; white-space: nowrap;">Manager / Dept Approval</th>
                             <th style="min-width: 160px; white-space: nowrap;">Expense Head</th>
                             <th style="min-width: 95px; white-space: nowrap;">Claim Date</th>
                             <th style="min-width: 115px; white-space: nowrap; text-align: right;">Claimed (INR)</th>
@@ -795,9 +821,11 @@ function render_audit_workstation_view(frm) {
                 statusBadge = `<span class="badge badge-danger" style="background: #fee2e2; color: #991b1b; padding: 4px 8px;" title="${v.dispute_reason || ''}">↩️ Sent Back to Employee</span>`;
             } else if (v.status === 'Returned to Receptionist') {
                 statusBadge = `<span class="badge badge-warning" style="background: #fef3c7; color: #92400e; padding: 4px 8px;" title="${v.dispute_reason || ''}">↩️ Sent Back to Receptionist</span>`;
+            } else if (v.status === 'Returned to Accounts L1') {
+                statusBadge = `<span class="badge badge-info" style="background: #ede9fe; color: #5b21b6; padding: 4px 8px;" title="${v.dispute_reason || ''}">↩️ Returned to Accounts L1</span>`;
             }
 
-            const isReturned = (v.status === 'Disputed / Returned' || v.status === 'Returned to Employee' || v.status === 'Returned to Receptionist');
+            const isReturned = (v.status === 'Disputed / Returned' || v.status === 'Returned to Employee' || v.status === 'Returned to Receptionist' || v.status === 'Returned to Accounts L1');
             const disputeBtn = isReturned
                 ? `<span style="font-size: 10px; color: #991b1b; font-weight: 600;">Returned</span>`
                 : `<button type="button" class="btn btn-xs btn-outline-danger btn-send-back-voucher" data-voucher="${v.voucher_no}" style="font-size: 11px; padding: 2px 6px;" title="Send Back to Employee or Receptionist">↩️ Send Back</button>`;
@@ -836,6 +864,7 @@ function render_audit_workstation_view(frm) {
                         </a>
                     </td>
                     <td style="white-space: nowrap;">${catBadge}</td>
+                    <td class="ap-mgr-approval-cell" data-voucher="${v.voucher_no}" style="white-space: nowrap; font-size: 11px; color: #64748b;">⏳ Loading...</td>
                     <td style="white-space: nowrap;">${expHeadBadge}</td>
                     <td style="white-space: nowrap;">${v.claim_date || 'N/A'}</td>
                     <td style="text-align: right; font-weight: 500; white-space: nowrap;">₹ ${format_currency(v.claimed_amount)}</td>
@@ -942,6 +971,47 @@ function render_audit_workstation_view(frm) {
     });
 
     // 6. Voucher-level Send Back Button
+    // Populate Reporting Manager / Department Approval column for Finance & Accounts verification
+    if (frm.doc.name && !frm.is_new()) {
+        frappe.call({
+            method: 'ap_automation.services.weekly_accounts_batch_service.get_batch_manager_approvals',
+            args: { batch_name: frm.doc.name },
+            callback: function(r) {
+                const map = (r && r.message) || {};
+                $(wrapper).find('.ap-mgr-approval-cell').each(function() {
+                    const $cell = $(this);
+                    const vno = $cell.attr('data-voucher');
+                    const info = map[vno];
+                    if (!info) {
+                        $cell.html('<span style="color:#94a3b8;font-size:11px;">—</span>');
+                        return;
+                    }
+                    const mgr = frappe.utils.escape_html(info.manager_name || 'N/A');
+                    const dept = frappe.utils.escape_html(info.department || '');
+                    const rem = frappe.utils.escape_html(info.remarks || '');
+                    const preLink = info.pre_approval_attachment
+                        ? ` <a href="${info.pre_approval_attachment}" target="_blank" style="color:#2563eb;font-weight:700;" title="View Pre-Approval Proof">📎</a>`
+                        : '';
+                    if (info.approved) {
+                        $cell.html(`
+                            <div title="${rem ? 'Remarks: ' + rem : 'Approved by Reporting Manager'}" style="line-height:1.3;">
+                                <span style="display:inline-block;background:#dcfce7;color:#166534;font-weight:700;padding:1px 6px;border-radius:4px;font-size:10.5px;">✅ ${mgr}</span>${preLink}
+                                <div style="font-size:10px;color:#475569;margin-top:2px;">${dept ? dept + ' • ' : ''}${frappe.utils.escape_html(info.approved_on || '')}</div>
+                            </div>
+                        `);
+                    } else {
+                        $cell.html(`
+                            <div style="line-height:1.3;">
+                                <span style="display:inline-block;background:#fef3c7;color:#92400e;font-weight:600;padding:1px 6px;border-radius:4px;font-size:10.5px;">⏳ ${mgr || 'Direct / No Mgr Trail'}</span>${preLink}
+                                ${dept ? `<div style="font-size:10px;color:#64748b;margin-top:2px;">${dept}</div>` : ''}
+                            </div>
+                        `);
+                    }
+                });
+            }
+        });
+    }
+
     $(wrapper).find('.btn-send-back-voucher, .btn-dispute-voucher').on('click', function(e) {
         e.preventDefault();
         const vNo = $(this).data('voucher');

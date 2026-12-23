@@ -127,7 +127,7 @@
    "fieldtype": "Select",
    "in_list_view": 1,
    "label": "Audit Status",
-   "options": "Pending Audit\nAudited / Approved\nDisputed / Returned\nReturned to Employee\nReturned to Receptionist"
+   "options": "Pending Audit\nAudited / Approved\nDisputed / Returned\nReturned to Employee\nReturned to Receptionist\nReturned to Accounts L1"
   },
   {
    "fieldname": "dispute_reason",
@@ -146,7 +146,7 @@
    "fieldname": "return_to",
    "fieldtype": "Select",
    "label": "Returned To",
-   "options": "Employee\nReceptionist",
+   "options": "Employee\nReceptionist\nAccounts L1",
    "in_list_view": 0
   },
   {
@@ -176,7 +176,7 @@
  "index_web_pages_for_search": 1,
  "istable": 1,
  "links": [],
- "modified": "2026-10-06 14:20:37.720633",
+ "modified": "2026-12-23 12:15:00.000000",
  "modified_by": "Administrator",
  "module": "AP Automation",
  "name": "Weekly Accounts Audit Item",
