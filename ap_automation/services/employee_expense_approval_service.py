@@ -637,6 +637,20 @@ def reject_claim_flexible(voucher_name: str, reason: str, return_to: str = "Empl
         doc.status = "Pending Admin L1"
         doc.workflow_state = f"Returned to Admin L1 by {doc.rejected_by_role}"
         trail_level = 4
+    elif target in ("Accounts L1", "Accounts L1 (Gokul)", "Accounts L1 Auditor"):
+        target = "Accounts L1"
+        # Self-heal legacy Custom Field if it overrides target_return_to options without 'Accounts L1'
+        cf_name = "Employee Reimbursement Claim-target_return_to"
+        if frappe.db.exists("Custom Field", cf_name):
+            cf_opts = frappe.db.get_value("Custom Field", cf_name, "options") or ""
+            if "Accounts L1" not in cf_opts:
+                frappe.db.set_value("Custom Field", cf_name, "options", cf_opts.rstrip() + "\nAccounts L1")
+                frappe.clear_cache(doctype="Employee Reimbursement Claim")
+                doc._meta = frappe.get_meta("Employee Reimbursement Claim")
+        doc.target_return_to = "Accounts L1"
+        doc.status = "Pending Accounts L1 Audit"
+        doc.workflow_state = f"Returned to Accounts L1 by {doc.rejected_by_role}"
+        trail_level = 5
     else:
         doc.status = "Returned to Employee"
         doc.workflow_state = "Returned for Clarification"
@@ -653,6 +667,44 @@ def reject_claim_flexible(voucher_name: str, reason: str, return_to: str = "Empl
 
     doc.save(ignore_permissions=True)
     frappe.db.commit()
+
+    if target == "Accounts L1":
+        try:
+            l1_recipients = []
+            matrices = frappe.get_all(
+                "AP Approval Matrix",
+                filters={"company": doc.company, "document_lane": "Employee Reimbursement Claim", "is_active": 1},
+                pluck="name",
+            )
+            for m_name in matrices:
+                lvs = frappe.get_all(
+                    "AP Approval Level",
+                    filters={"parent": m_name},
+                    fields=["level_name", "designated_approver"],
+                )
+                for lv in lvs:
+                    if "accounts l1" in (lv.level_name or "").lower() and lv.designated_approver:
+                        if lv.designated_approver not in l1_recipients:
+                            l1_recipients.append(lv.designated_approver)
+            if not l1_recipients:
+                for u in set(frappe.get_all("Has Role", filters={"role": "Accounts L1 Auditor", "parenttype": "User"}, pluck="parent")):
+                    if u not in ("Administrator", "Guest") and frappe.db.get_value("User", u, "enabled"):
+                        l1_recipients.append(u)
+            if l1_recipients:
+                doc_url = frappe.utils.get_url_to_form("Employee Reimbursement Claim", doc.name)
+                frappe.sendmail(
+                    recipients=l1_recipients,
+                    subject=f"[Returned to Accounts L1] Reimbursement {doc.name} ({doc.employee_name or ''})",
+                    message=(
+                        f"<p>Employee Reimbursement Claim <b>{doc.name}</b> ({frappe.utils.escape_html(doc.employee_name or '')}, INR {flt(doc.net_payable_amount or doc.total_claim_amount):,.2f}) was returned to <b>Accounts L1</b> by <b>{user}</b>.</p>"
+                        f"<p><b>Comments:</b> {frappe.utils.escape_html(reason_clean)}</p>"
+                        f"<p><a href='{doc_url}' style='display:inline-block;padding:8px 16px;background:#2563eb;color:#fff;text-decoration:none;border-radius:6px;font-weight:700;'>Open Reimbursement Claim</a></p>"
+                    ),
+                    reference_doctype="Employee Reimbursement Claim",
+                    reference_name=doc.name,
+                )
+        except Exception as e:
+            frappe.log_error(f"Return to Accounts L1 email warning ({doc.name}): {e}", "Reimbursement Return Email")
 
     # Dedicated Rejection & Return Notifications
     try:

@@ -681,7 +681,13 @@ def send_back_batch_item(batch_name: str, voucher_no: str, return_to: str, reaso
     if not any(r in user_roles for r in allowed_roles) and user not in ("Administrator", "administrator@example.com"):
         frappe.throw("Access Denied: You are not authorized to return batch vouchers.", frappe.PermissionError)
 
-    target = "Receptionist" if str(return_to or "").strip().lower() in ("receptionist", "front desk") else "Employee"
+    rt_low = str(return_to or "").strip().lower()
+    if "accounts l1" in rt_low or "gokul" in rt_low:
+        target = "Accounts L1"
+    elif rt_low in ("receptionist", "front desk"):
+        target = "Receptionist"
+    else:
+        target = "Employee"
     reason_clean = reason.strip()
 
     frappe.db.sql("SELECT name FROM `tabWeekly Accounts Audit Batch` WHERE name = %s FOR UPDATE", (batch_name,))
@@ -706,7 +712,7 @@ def send_back_batch_item(batch_name: str, voucher_no: str, return_to: str, reaso
     sanctioned_total = 0.0
     disputed_total = 0.0
     for it in batch.items:
-        if it.status in ("Disputed / Returned", "Returned to Employee", "Returned to Receptionist"):
+        if it.status in ("Disputed / Returned", "Returned to Employee", "Returned to Receptionist", "Returned to Accounts L1"):
             disputed_total += flt(it.claimed_amount)
         else:
             sanctioned_total += flt(it.sanctioned_amount or it.claimed_amount)
@@ -1283,3 +1289,175 @@ def trigger_batch_payment_release_notification(batch_name: str):
         "accounts_director": ad,
         "message": _("Payment Release notification sent! AP Director ({0}) has been notified.").format(releaser_display)
     }
+
+
+@frappe.whitelist()
+def return_batch_to_accounts_l1(batch_name: str, remarks: str) -> Dict[str, Any]:
+    """
+    Allows Accounts Director (Anshul Sir) to return the entire Weekly Accounts Audit Batch
+    from 'Pending Accounts Director' back to 'Pending Accounts L1 Audit' (Gokul) with comments & email.
+    """
+    if not batch_name or not frappe.db.exists("Weekly Accounts Audit Batch", batch_name):
+        frappe.throw(f"Weekly Accounts Audit Batch '{batch_name}' not found.")
+    if not remarks or len(remarks.strip()) < 5:
+        frappe.throw("Please enter return comments for Accounts L1.")
+
+    user = frappe.session.user
+    allowed = {"Accounts Director", "AP Director", "Accounts Manager", "System Manager", "Administrator"}
+    if user != "Administrator" and not (allowed & set(frappe.get_roles(user))):
+        frappe.throw("Access Denied: Only Accounts Director can return the batch to Accounts L1.", frappe.PermissionError)
+
+    batch = frappe.get_doc("Weekly Accounts Audit Batch", batch_name)
+    batch.status = "Pending Accounts L1 Audit"
+    batch.save(ignore_permissions=True)
+
+    batch.add_comment(
+        "Comment",
+        text=f"↩️ <b>Returned to Accounts L1 by {user}:</b> {frappe.utils.escape_html(remarks.strip())}",
+    )
+    frappe.db.commit()
+
+    # Notify Accounts L1 from AP Approval Matrix
+    try:
+        l1_emails = []
+        matrices = frappe.get_all(
+            "AP Approval Matrix",
+            filters={"company": batch.company, "document_lane": "Employee Reimbursement Claim", "is_active": 1},
+            pluck="name",
+        )
+        for m_name in matrices:
+            for lv in frappe.get_all("AP Approval Level", filters={"parent": m_name}, fields=["level_name", "designated_approver"]):
+                if "accounts l1" in (lv.level_name or "").lower() and lv.designated_approver:
+                    if lv.designated_approver not in l1_emails:
+                        l1_emails.append(lv.designated_approver)
+        if not l1_emails:
+            for u in set(frappe.get_all("Has Role", filters={"role": "Accounts L1 Auditor", "parenttype": "User"}, pluck="parent")):
+                if u not in ("Administrator", "Guest") and frappe.db.get_value("User", u, "enabled"):
+                    l1_emails.append(u)
+        if l1_emails:
+            b_url = frappe.utils.get_url_to_form("Weekly Accounts Audit Batch", batch.name)
+            frappe.sendmail(
+                recipients=l1_emails,
+                subject=f"[Returned to Accounts L1] Weekly Audit Batch {batch.name} ({batch.company})",
+                message=(
+                    f"<p>Weekly Accounts Audit Batch <b>{batch.name}</b> ({batch.company}) was returned to <b>Accounts L1</b> by <b>{user}</b>.</p>"
+                    f"<p><b>Director Comments:</b> {frappe.utils.escape_html(remarks.strip())}</p>"
+                    f"<p><a href='{b_url}' style='display:inline-block;padding:8px 16px;background:#2563eb;color:#fff;text-decoration:none;border-radius:6px;font-weight:700;'>Open Weekly Audit Batch</a></p>"
+                ),
+                reference_doctype="Weekly Accounts Audit Batch",
+                reference_name=batch.name,
+            )
+    except Exception as e:
+        frappe.log_error(f"Weekly Batch return to L1 email warning ({batch.name}): {e}", "Weekly Batch Return Email")
+
+    return {
+        "status": "SUCCESS",
+        "batch_name": batch.name,
+        "new_status": batch.status,
+        "message": f"Batch {batch.name} returned to Accounts L1 for review.",
+    }
+
+
+@frappe.whitelist()
+def get_batch_manager_approvals(batch_name: str) -> Dict[str, Any]:
+    """
+    Returns Reporting Manager / Department approval details for every Employee Reimbursement Claim
+    in the given Weekly Accounts Audit Batch so Finance/Accounts (Gokul & Anshul Sir) can verify
+    manager/department approval at a glance.
+    """
+    if not batch_name or not frappe.db.exists("Weekly Accounts Audit Batch", batch_name):
+        return {}
+
+    vouchers = frappe.get_all(
+        "Weekly Accounts Audit Item",
+        filters={"parent": batch_name},
+        pluck="voucher_no",
+    )
+    vouchers = [v for v in set(vouchers) if v]
+    if not vouchers:
+        return {}
+
+    claims = frappe.get_all(
+        "Employee Reimbursement Claim",
+        filters={"name": ["in", vouchers]},
+        fields=["name", "department", "reporting_manager", "manager_user_id", "manager_approver", "pre_approval_attachment", "status"],
+    )
+
+    trails = frappe.get_all(
+        "AP Approval Trail",
+        filters={"parenttype": "Employee Reimbursement Claim", "parent": ["in", vouchers]},
+        fields=["parent", "level_number", "level_name", "action_taken_by", "action", "action_timestamp", "remarks"],
+        order_by="action_timestamp asc",
+    )
+    trail_by_parent = {}
+    for t in trails:
+        trail_by_parent.setdefault(t.parent, []).append(t)
+
+    # Cache user full names & employee names in bulk
+    user_ids = set()
+    emp_ids = set()
+    for c in claims:
+        if c.manager_user_id:
+            user_ids.add(c.manager_user_id)
+        if c.manager_approver:
+            user_ids.add(c.manager_approver)
+        if c.reporting_manager:
+            emp_ids.add(c.reporting_manager)
+    for t in trails:
+        if t.action_taken_by:
+            user_ids.add(t.action_taken_by)
+
+    user_names = {}
+    if user_ids:
+        for u in frappe.get_all("User", filters={"name": ["in", list(user_ids)]}, fields=["name", "full_name"]):
+            user_names[u.name] = u.full_name or u.name
+
+    emp_names = {}
+    if emp_ids:
+        for e in frappe.get_all("Employee", filters={"name": ["in", list(emp_ids)]}, fields=["name", "employee_name"]):
+            emp_names[e.name] = e.employee_name or e.name
+
+    result = {}
+    for c in claims:
+        t_rows = trail_by_parent.get(c.name, [])
+        mgr_row = None
+        for t in t_rows:
+            lvl_low = (t.level_name or "").lower()
+            act_up = (t.action or "").upper()
+            if act_up in ("APPROVED", "VERIFIED") and ("manager" in lvl_low or "hod" in lvl_low or "department" in lvl_low or t.level_number == 1):
+                mgr_row = t
+                break
+
+        if mgr_row:
+            mgr_email = mgr_row.action_taken_by or ""
+            mgr_display = user_names.get(mgr_email) or mgr_email
+            ts_str = frappe.utils.format_datetime(mgr_row.action_timestamp, "dd-MM-yyyy HH:mm") if mgr_row.action_timestamp else ""
+            result[c.name] = {
+                "approved": True,
+                "manager_name": mgr_display,
+                "manager_email": mgr_email,
+                "department": c.department or "",
+                "approved_on": ts_str,
+                "remarks": (mgr_row.remarks or "").strip(),
+                "pre_approval_attachment": c.pre_approval_attachment or "",
+            }
+        else:
+            fallback_mgr = (
+                user_names.get(c.manager_approver)
+                or user_names.get(c.manager_user_id)
+                or emp_names.get(c.reporting_manager)
+                or c.manager_approver
+                or c.reporting_manager
+                or ""
+            )
+            result[c.name] = {
+                "approved": False,
+                "manager_name": fallback_mgr,
+                "manager_email": c.manager_approver or c.manager_user_id or "",
+                "department": c.department or "",
+                "approved_on": "",
+                "remarks": "",
+                "pre_approval_attachment": c.pre_approval_attachment or "",
+            }
+
+    return result
