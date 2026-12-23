@@ -17,17 +17,25 @@ from frappe import _
 from frappe.utils import flt, formatdate, getdate, nowdate
 
 
-def get_company_debit_account(company: Optional[str] = None) -> str:
+def get_company_debit_account(company: Optional[str] = None, raise_if_missing: bool = True) -> str:
     """
-    Retrieves the company IDFC debit account number.
-    Checks IDFC Company Credential, Bank Account doctype, with fallback to 10173678610.
+    Dynamically retrieves the company's IDFC debit account number from database masters
+    (zero hardcoded account numbers):
+      1. AP IDFC Settings -> IDFC Company Credential (is_active = 1)
+      2. ERPNext Bank Account (is_company_account = 1, default first)
+    Raises a clear configuration error if missing so ACM's account is never accidentally
+    used for another entity.
     """
-    default_acc = "10173678610"
     if not company:
-        return default_acc
+        if raise_if_missing:
+            frappe.throw(
+                _("Company is required to resolve the IDFC Debit Account Number. "
+                  "Please ensure the document has a Company selected.")
+            )
+        return ""
 
+    # 1. Check IDFC Company Credential child in AP IDFC Settings
     try:
-        # 1. Check IDFC Company Credential child in AP IDFC Settings
         cred_acc = frappe.db.get_value(
             "IDFC Company Credential",
             {"company": company, "is_active": 1},
@@ -35,25 +43,34 @@ def get_company_debit_account(company: Optional[str] = None) -> str:
         )
         if cred_acc:
             clean_cred = str(cred_acc).strip()
-            # If realistic numeric bank account number
             if clean_cred.isdigit() and len(clean_cred) >= 8:
                 return clean_cred
+    except Exception as e:
+        frappe.log_error(f"Error fetching IDFC Company Credential for {company}: {e}")
 
-        # 2. Check Company Bank Account
-        bank_acc = frappe.db.get_value(
+    # 2. Check ERPNext Company Bank Account (prefer default company bank account)
+    try:
+        bank_accs = frappe.get_all(
             "Bank Account",
-            {"company": company, "is_company_account": 1},
-            "bank_account_no"
+            filters={"company": company, "is_company_account": 1, "disabled": 0},
+            fields=["bank_account_no", "is_default"],
+            order_by="is_default desc, modified desc",
+            limit=5,
         )
-        if bank_acc:
-            clean_bank = str(bank_acc).strip()
+        for ba in bank_accs:
+            clean_bank = str(ba.get("bank_account_no") or "").strip()
             if clean_bank.isdigit() and len(clean_bank) >= 8:
                 return clean_bank
-
     except Exception as e:
-        frappe.log_error(f"Error fetching company debit account for {company}: {e}")
+        frappe.log_error(f"Error fetching Company Bank Account for {company}: {e}")
 
-    return default_acc
+    if raise_if_missing:
+        frappe.throw(
+            _("IDFC Debit Account Number is not configured for company '{0}'. "
+              "Please add it under AP IDFC Settings -> Company Credentials (or Company Bank Account) "
+              "before generating the IDFC Bank Disbursal Excel.").format(company)
+        )
+    return ""
 
 
 def generate_idfc_bank_excel_bytes(
@@ -195,7 +212,7 @@ def generate_idfc_bank_excel_bytes(
         else:
             tx_type = "NEFT"
 
-        debit_acc = str(item.get("debit_account_number") or debit_account_no or "10173678610").strip()
+        debit_acc = str(item.get("debit_account_number") or debit_account_no or "").strip()
         tx_date = str(item.get("transaction_date") or transaction_date_str).strip()
         currency = "INR"
         email = str(item.get("beneficiary_email") or "").strip() or None
