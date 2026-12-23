@@ -648,23 +648,71 @@ function render_custom_po_actions(frm) {
     if (!['Cancelled', 'Superseded / Revised'].includes(frm.doc.status)) {
         frm.add_custom_button(__('Cancel Purchase Order'), function() {
             frappe.prompt([
-                { fieldname: 'reason', fieldtype: 'Small Text', label: __('Cancellation Remarks / Reason'), reqd: 1 }
+                { fieldname: 'reason', fieldtype: 'Small Text', label: __('Cancellation Remarks / Reason (Min 10 chars)'), reqd: 1 },
+                {
+                    fieldname: 'reopen_as_draft',
+                    fieldtype: 'Check',
+                    label: __('Reopen immediately as Draft (to edit values & resubmit)'),
+                    default: 1
+                }
             ], function(values) {
+                const reopen = values.reopen_as_draft ? 1 : 0;
                 frappe.call({
                     method: 'cancel_po',
                     doc: frm.doc,
-                    args: { reason: values.reason },
+                    args: { reason: values.reason, reopen_as_draft: reopen },
                     freeze: true,
-                    freeze_message: __('Cancelling Purchase Order...'),
+                    freeze_message: reopen ? __('Cancelling & Reopening as Draft...') : __('Cancelling Purchase Order...'),
                     callback: function(r) {
                         if (!r.exc) {
-                            frappe.show_alert({ message: __('Purchase Order cancelled.'), indicator: 'red' });
+                            frappe.show_alert({
+                                message: reopen
+                                    ? __('PO cancelled and reopened as Draft — you can now edit and resubmit!')
+                                    : __('Purchase Order cancelled.'),
+                                indicator: reopen ? 'green' : 'red'
+                            });
                             frm.reload_doc();
                         }
                     }
                 });
-            }, __('Cancel Purchase Order'), __('Confirm Cancellation'));
+            }, __('Cancel Purchase Order'), __('Confirm'));
         }, __('Actions'));
+    }
+
+    // 8. Reopen Cancelled PO as Draft (1-Click Edit & Resubmit)
+    if (frm.doc.status === 'Cancelled') {
+        const canReopen = (
+            frappe.session.user === 'Administrator' ||
+            frappe.session.user === frm.doc.owner ||
+            frappe.session.user === frm.doc.spoc_user ||
+            frappe.user.has_role([
+                'Admin L1 Approver', 'Admin L2 Approver', 'Admin Manager',
+                'Accounts L1 Auditor', 'Accounts Director', 'Accounts Manager',
+                'AP Director', 'System Manager'
+            ])
+        );
+        if (canReopen) {
+            const btnReopen = frm.add_custom_button(__('✏️ Reopen as Draft'), function() {
+                frappe.prompt([
+                    { fieldname: 'reason', fieldtype: 'Small Text', label: __('Remarks for Reopening (Optional)') }
+                ], function(values) {
+                    frappe.call({
+                        method: 'reopen_as_draft',
+                        doc: frm.doc,
+                        args: { reason: values.reason || '' },
+                        freeze: true,
+                        freeze_message: __('Reopening PO as Draft...'),
+                        callback: function(r) {
+                            if (!r.exc) {
+                                frappe.show_alert({ message: __('PO reopened as Draft! Edit items and click Submit for Approval.'), indicator: 'green' });
+                                frm.reload_doc();
+                            }
+                        }
+                    });
+                }, __('Reopen Cancelled PO as Draft'), __('Reopen as Draft'));
+            });
+            btnReopen.removeClass('btn-default').addClass('btn-primary');
+        }
     }
 
     // 8. Awaiting Vendor E-Signature Status (Clearly labeled FOR VENDOR ONLY)
