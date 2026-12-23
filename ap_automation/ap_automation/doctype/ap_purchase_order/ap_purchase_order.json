@@ -44,6 +44,8 @@
   "sec_items",
   "items",
   "sec_totals",
+  "total_discount_amount",
+  "gross_total_amount",
   "net_taxable_value",
   "gst_type",
   "cgst_amount",
@@ -316,6 +318,20 @@
    "fieldname": "sec_totals",
    "fieldtype": "Section Break",
    "label": "9. Dynamic GST Taxes & Commercials"
+  },
+  {
+   "default": "0",
+   "fieldname": "gross_total_amount",
+   "fieldtype": "Currency",
+   "label": "Total Without GST / Gross Subtotal (\u20b9)",
+   "read_only": 1
+  },
+  {
+   "default": "0",
+   "fieldname": "total_discount_amount",
+   "fieldtype": "Currency",
+   "label": "Total Discount Applied (\u20b9)",
+   "read_only": 1
   },
   {
    "fieldname": "net_taxable_value",
@@ -651,7 +667,7 @@
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-12-23 16:43:52.000000",
+ "modified": "2026-12-23 16:53:57.000000",
  "modified_by": "Administrator",
  "module": "AP Automation",
  "name": "AP Purchase Order",

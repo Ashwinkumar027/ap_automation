@@ -200,19 +200,42 @@ def render_po_html(doc, on_letterhead: bool = False, top_spacer_mm: int = 0, bot
     scope = doc.service_type or "Commercial Services / Procurement"
     po_validity = getattr(doc, "po_validity", None) or "Until Project Completion"
 
-    # Items rows HTML
+    # Items rows HTML + exact Gross / Discount / Net Taxable / Per-GST % Breakdown
     items_rows = ""
+    gross_subtotal = 0.0
     total_discount = 0.0
+    net_taxable_sum = 0.0
+    gst_by_rate = {}  # {gst_pct_float: {"taxable": float, "gst": float}}
+
     for idx, item in enumerate(doc.items or [], 1):
         item_title = item.item_name or "Service Item"
         desc = (item.description or item.hsn_sac_code or "").replace("\n", "<br>")
+        qty_val = flt(getattr(item, "qty", 1.0)) or 1.0
+        rate_val = flt(getattr(item, "rate", 0.0)) or 0.0
         disc = flt(getattr(item, "discount_amount", 0.0))
+        gross_line = round(qty_val * rate_val, 2) if rate_val > 0 else round(flt(item.taxable_amount) + disc, 2)
+        taxable_line = round(max(gross_line - disc, 0.0), 2)
+
+        raw_gst = getattr(item, "gst_rate", None)
+        cleaned_gst = str(raw_gst).replace("%", "").strip() if raw_gst not in (None, "") else ""
+        gst_pct = flt(cleaned_gst) if cleaned_gst != "" else 18.0
+        gst_line = flt(getattr(item, "gst_amount", None))
+        if not gst_line and gst_pct > 0:
+            gst_line = round(taxable_line * (gst_pct / 100.0), 2)
+
+        gross_subtotal += gross_line
         total_discount += disc
+        net_taxable_sum += taxable_line
+
+        slab = gst_by_rate.setdefault(gst_pct, {"taxable": 0.0, "gst": 0.0})
+        slab["taxable"] += taxable_line
+        slab["gst"] += gst_line
+
         if disc > 0:
             desc = f"{desc}<br><span style='font-size: 8px; color: #b45309;'>(Discount: Rs {format_inr(disc)})</span>" if desc else f"<span style='font-size: 8px; color: #b45309;'>Discount: Rs {format_inr(disc)}</span>"
-        rate = format_inr(item.rate or item.taxable_amount)
-        qty = int(item.qty) if flt(item.qty).is_integer() else item.qty
-        amt = format_inr(item.taxable_amount or max((flt(item.rate) * flt(item.qty)) - disc, 0.0))
+        rate = format_inr(rate_val or item.taxable_amount)
+        qty = int(qty_val) if qty_val.is_integer() else qty_val
+        amt = format_inr(gross_line)
 
         items_rows += f"""
         <tr>
@@ -224,21 +247,96 @@ def render_po_html(doc, on_letterhead: bool = False, top_spacer_mm: int = 0, bot
         </tr>
         """
 
-    gst_amt = format_inr(doc.total_gst_amount or (doc.cgst_amount + doc.sgst_amount + doc.igst_amount))
-    grand_total = format_inr(doc.grand_total)
+    gross_subtotal = round(gross_subtotal, 2)
+    total_discount = round(total_discount, 2)
+    net_taxable_val = round(flt(getattr(doc, "net_taxable_value", 0.0)) or net_taxable_sum, 2)
+    total_gst_val = round(flt(doc.total_gst_amount or (flt(doc.cgst_amount) + flt(doc.sgst_amount) + flt(doc.igst_amount))), 2)
+    gst_amt = format_inr(total_gst_val)
+    grand_total = format_inr(doc.grand_total or round(net_taxable_val + total_gst_val, 2))
 
-    discount_row_html = ""
+    # Determine Intra-State (CGST + SGST) vs Inter-State (IGST)
+    gst_type_str = str(getattr(doc, "gst_type", "") or "").lower()
+    is_inter_state = ("inter-state" in gst_type_str or "igst" in gst_type_str) and flt(getattr(doc, "igst_amount", 0.0)) > 0
+
+    def _fmt_pct(p: float) -> str:
+        return f"{int(p)}" if float(p).is_integer() else f"{p:g}"
+
+    # Build clean summary rows: Gross -> Discount -> Net Taxable -> Per-GST % Breakdown
+    summary_pre_gst_html = f"""
+                <tr style="background: #f8fafc;">
+                    <td colspan="4" style="border: 1px solid #000; padding: 4px 6px; text-align: right; font-weight: 700;">
+                        Total Without GST / Gross Subtotal (Rs)
+                    </td>
+                    <td style="border: 1px solid #000; padding: 4px 6px; text-align: right; font-weight: 700;">
+                        {format_inr(gross_subtotal)}
+                    </td>
+                </tr>
+    """
+
     if total_discount > 0:
-        discount_row_html = f"""
+        summary_pre_gst_html += f"""
                 <tr>
                     <td colspan="4" style="border: 1px solid #000; padding: 4px 6px; text-align: right; font-weight: 700; color: #b45309;">
-                        Total Discount Applied (Rs)
+                        Less: Total Discount Applied (Rs)
                     </td>
                     <td style="border: 1px solid #000; padding: 4px 6px; text-align: right; font-weight: 700; color: #b45309;">
                         -{format_inr(total_discount)}
                     </td>
                 </tr>
         """
+
+    summary_pre_gst_html += f"""
+                <tr style="background: #f1f5f9;">
+                    <td colspan="4" style="border: 1px solid #000; padding: 4px 6px; text-align: right; font-weight: 800;">
+                        Net Taxable Value (Sum Total After Discount) (Rs)
+                    </td>
+                    <td style="border: 1px solid #000; padding: 4px 6px; text-align: right; font-weight: 800;">
+                        {format_inr(net_taxable_val)}
+                    </td>
+                </tr>
+    """
+
+    # Per-GST % slab breakdown rows
+    for rate_pct in sorted(gst_by_rate.keys()):
+        slab_taxable = round(gst_by_rate[rate_pct]["taxable"], 2)
+        slab_gst = round(gst_by_rate[rate_pct]["gst"], 2)
+        if rate_pct <= 0 and len(gst_by_rate) > 1:
+            continue
+        if is_inter_state:
+            summary_pre_gst_html += f"""
+                <tr>
+                    <td colspan="4" style="border: 1px solid #000; padding: 3px 6px; text-align: right; font-weight: 600; color: #334155;">
+                        IGST @ {_fmt_pct(rate_pct)}% (on Rs {format_inr(slab_taxable)})
+                    </td>
+                    <td style="border: 1px solid #000; padding: 3px 6px; text-align: right; font-weight: 600; color: #334155;">
+                        {format_inr(slab_gst)}
+                    </td>
+                </tr>
+            """
+        else:
+            half_pct = rate_pct / 2.0
+            cgst_part = round(slab_gst / 2.0, 2)
+            sgst_part = round(slab_gst - cgst_part, 2)
+            summary_pre_gst_html += f"""
+                <tr>
+                    <td colspan="4" style="border: 1px solid #000; padding: 3px 6px; text-align: right; font-weight: 600; color: #334155;">
+                        CGST @ {_fmt_pct(half_pct)}% (on Rs {format_inr(slab_taxable)})
+                    </td>
+                    <td style="border: 1px solid #000; padding: 3px 6px; text-align: right; font-weight: 600; color: #334155;">
+                        {format_inr(cgst_part)}
+                    </td>
+                </tr>
+                <tr>
+                    <td colspan="4" style="border: 1px solid #000; padding: 3px 6px; text-align: right; font-weight: 600; color: #334155;">
+                        SGST @ {_fmt_pct(half_pct)}% (on Rs {format_inr(slab_taxable)})
+                    </td>
+                    <td style="border: 1px solid #000; padding: 3px 6px; text-align: right; font-weight: 600; color: #334155;">
+                        {format_inr(sgst_part)}
+                    </td>
+                </tr>
+            """
+
+    discount_row_html = summary_pre_gst_html
 
     advance_rows_html = ""
     adv_amt_val = flt(getattr(doc, "advance_amount", 0.0))
@@ -590,7 +688,7 @@ def render_po_html(doc, on_letterhead: bool = False, top_spacer_mm: int = 0, bot
                 {discount_row_html}
                 <tr>
                     <td colspan="4" style="border: 1px solid #000; padding: 4px 6px; text-align: right; font-weight: 700;">
-                        GST Amount (Rs)
+                        Total GST Amount (Rs)
                     </td>
                     <td style="border: 1px solid #000; padding: 4px 6px; text-align: right; font-weight: 700;">
                         {gst_amt}
