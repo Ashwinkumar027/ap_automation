@@ -44,7 +44,7 @@ def preview_approved_vendor_invoices(company: str, cut_off_date: Optional[str] =
         "Vendor Invoice Claim",
         filters={
             "company": company,
-            "status": "Approved for Payment",
+            "status": ["in", ["Pending Accounts Review", "Pending Accounts L2 Approval", "Approved for Payment"]],
             "docstatus": ["<", 2]
         },
         fields=["name", "net_payable_amount", "total_amount", "tax_invoice_date", "creation"]
@@ -116,7 +116,7 @@ def fetch_approved_vendor_invoices(
         "Vendor Invoice Claim",
         filters={
             "company": target_company,
-            "status": "Approved for Payment",
+            "status": ["in", ["Pending Accounts Review", "Pending Accounts L2 Approval", "Approved for Payment"]],
             "docstatus": ["<", 2]
         },
         fields=[
@@ -140,9 +140,24 @@ def fetch_approved_vendor_invoices(
     else:
         existing_claims = {it.invoice_claim for it in batch.items if it.invoice_claim}
 
+    existing_item_map = {it.invoice_claim: it for it in batch.items if it.invoice_claim}
     added_count = 0
     for c in eligible_claims:
-        if c.name in existing_claims:
+        net_pay = flt(c.net_payable_amount or c.total_amount or 0.0)
+        if c.name in existing_item_map:
+            ex = existing_item_map[c.name]
+            # Reactivate if previously Disputed/Excluded and now resubmitted back into Accounts stage
+            if ex.status == "Disputed / Excluded":
+                ex.status = "Pending Payment"
+                added_count += 1
+            ex.base_amount = flt(c.base_amount)
+            ex.gst_amount = flt(c.gst_amount)
+            ex.tds_amount = flt(c.tds_amount)
+            ex.net_payable_amount = net_pay
+            ex.bank_name = c.bank_name or ex.bank_name or ""
+            ex.bank_account_number = c.bank_account_number or ex.bank_account_number or ""
+            ex.bank_ifsc = c.bank_ifsc_code or ex.bank_ifsc or ""
+            frappe.db.set_value("Vendor Invoice Claim", c.name, "batch_id", batch.name, update_modified=False)
             continue
 
         net_pay = flt(c.net_payable_amount or c.total_amount or 0.0)
@@ -184,7 +199,7 @@ def fetch_approved_vendor_invoices(
             if it.supplier:
                 unique_vendors.add(it.supplier)
 
-    batch.total_invoices_count = len(batch.items)
+    batch.total_invoices_count = sum(1 for it in batch.items if it.status != "Disputed / Excluded")
     batch.total_vendors_count = len(unique_vendors)
     batch.total_base_amount = round(tot_base, 2)
     batch.total_gst_amount = round(tot_gst, 2)
@@ -236,11 +251,31 @@ def authorize_vendor_batch_by_accounts_director(batch_name: str, remarks: Option
     batch.accounts_director_sign_date = now_datetime()
     batch.save(ignore_permissions=True)
 
+    # Cascade 'Approved for Payment' to all active linked Vendor Invoice Claims
+    for it in batch.items:
+        if it.status != "Disputed / Excluded" and it.invoice_claim and frappe.db.exists("Vendor Invoice Claim", it.invoice_claim):
+            frappe.db.set_value(
+                "Vendor Invoice Claim",
+                it.invoice_claim,
+                {
+                    "status": "Approved for Payment",
+                    "workflow_state": f"Approved in Weekly Batch {batch.name}",
+                },
+                update_modified=False,
+            )
+
     batch.add_comment(
         "Comment",
         text=f"⭐ <b>Accounts Director Authorization:</b> Authorized by {user} for IDFC Netbanking Payout. Remarks: {remarks or 'Approved for payment.'}"
     )
     frappe.db.commit()
+
+    _notify_vendor_batch_stage(
+        batch,
+        target_stage="Approved for Payment",
+        actor=user,
+        remarks=remarks or "Approved for IDFC payment release.",
+    )
 
     return {
         "status": "SUCCESS",
@@ -390,4 +425,336 @@ def disburse_weekly_vendor_batch(batch_name: str, payment_reference: str, remark
         "settled_count": settled_count,
         "utr": clean_utr,
         "message": _("Batch {0} disbursed! {1} vendor invoice(s) marked Paid with UTR {2}.").format(batch.name, settled_count, clean_utr)
+    }
+
+
+def _resolve_vendor_batch_recipients(company: str, level_keyword: str, fallback_roles: List[str]) -> List[str]:
+    """Resolves email recipients from AP Approval Matrix for AP Vendor Invoice, falling back to active role holders."""
+    recipients = []
+    try:
+        matrices = frappe.get_all(
+            "AP Approval Matrix",
+            filters={"company": company, "document_lane": "AP Vendor Invoice", "is_active": 1},
+            pluck="name",
+        )
+        for m_name in matrices:
+            levels = frappe.get_all(
+                "AP Approval Level",
+                filters={"parent": m_name},
+                fields=["level_name", "designated_approver"],
+                order_by="level_number asc",
+            )
+            for lv in levels:
+                if level_keyword.lower() in (lv.level_name or "").lower() and lv.designated_approver:
+                    if lv.designated_approver not in recipients:
+                        recipients.append(lv.designated_approver)
+    except Exception:
+        pass
+
+    if not recipients:
+        role_users = frappe.get_all(
+            "Has Role",
+            filters={"role": ["in", fallback_roles], "parenttype": "User"},
+            pluck="parent",
+        )
+        for u in set(role_users):
+            if u not in ("Administrator", "Guest") and frappe.db.get_value("User", u, "enabled"):
+                recipients.append(u)
+    return recipients
+
+
+def _notify_vendor_batch_stage(batch, target_stage: str, actor: str, remarks: str = "", extra_recipients: Optional[List[str]] = None):
+    """Dispatches clean workflow notification emails for Weekly Vendor Payment Batch transitions."""
+    try:
+        if extra_recipients:
+            to_list = [r for r in extra_recipients if r and r not in ("Administrator", "Guest")]
+        elif target_stage == "Pending Accounts Director":
+            to_list = _resolve_vendor_batch_recipients(batch.company, "Accounts L2", ["Accounts Director", "AP Director"])
+        elif target_stage == "Pending Accounts Review":
+            to_list = _resolve_vendor_batch_recipients(batch.company, "Accounts L1", ["Accounts L1 Auditor", "Accounts Manager"])
+        else:
+            to_list = _resolve_vendor_batch_recipients(batch.company, "Payment Release", ["Payment Releaser", "Accounts L1 Auditor"])
+
+        if not to_list:
+            return
+
+        doc_url = frappe.utils.get_url_to_form("Weekly Vendor Payment Batch", batch.name)
+        subject = f"[AP Vendor Batch] {batch.name} ({batch.company}) — {target_stage}"
+        body = f"""
+            <p>Dear Team,</p>
+            <p>Weekly Vendor Payment Batch <b>{batch.name}</b> for <b>{batch.company}</b> has moved to <b>{target_stage}</b>.</p>
+            <ul>
+                <li><b>Action By:</b> {actor}</li>
+                <li><b>Active Invoices:</b> {batch.total_invoices_count}</li>
+                <li><b>Total Net Payout:</b> INR {flt(batch.total_payable_amount):,.2f}</li>
+                <li><b>Remarks:</b> {frappe.utils.escape_html(remarks or 'N/A')}</li>
+            </ul>
+            <p><a href="{doc_url}" style="display:inline-block;padding:8px 16px;background:#2563eb;color:#fff;text-decoration:none;border-radius:6px;font-weight:700;">Open Weekly Vendor Batch</a></p>
+        """
+        frappe.sendmail(
+            recipients=to_list,
+            subject=subject,
+            message=body,
+            reference_doctype="Weekly Vendor Payment Batch",
+            reference_name=batch.name,
+        )
+    except Exception as e:
+        frappe.log_error(f"Weekly Vendor Batch email notification warning ({batch.name}): {e}", "Vendor Batch Email")
+
+
+def _recalculate_vendor_batch_totals(batch):
+    tot_base = tot_gst = tot_tds = tot_pay = 0.0
+    unique_vendors = set()
+    active_count = 0
+    for it in (batch.items or []):
+        if it.status != "Disputed / Excluded":
+            active_count += 1
+            tot_base += flt(it.base_amount)
+            tot_gst += flt(it.gst_amount)
+            tot_tds += flt(it.tds_amount)
+            tot_pay += flt(it.net_payable_amount)
+            if it.supplier:
+                unique_vendors.add(it.supplier)
+    batch.total_invoices_count = active_count
+    batch.total_vendors_count = len(unique_vendors)
+    batch.total_base_amount = round(tot_base, 2)
+    batch.total_gst_amount = round(tot_gst, 2)
+    batch.total_tds_amount = round(tot_tds, 2)
+    batch.total_payable_amount = round(tot_pay, 2)
+
+
+@frappe.whitelist()
+def approve_vendor_batch_by_accounts_l1(batch_name: str, remarks: Optional[str] = None) -> Dict[str, Any]:
+    """
+    Accounts L1 Audit Clearance on Weekly Vendor Payment Batch:
+    Advances batch from 'Pending Accounts Review' -> 'Pending Accounts Director'
+    and advances all active linked Vendor Invoice Claims -> 'Pending Accounts L2 Approval'.
+    """
+    if not batch_name or not frappe.db.exists("Weekly Vendor Payment Batch", batch_name):
+        frappe.throw(_("Weekly Vendor Payment Batch '{0}' not found.").format(batch_name))
+
+    user = frappe.session.user
+    allowed = {"Accounts L1 Auditor", "Accounts User", "Accounts Manager", "Accounts Director", "AP Director", "System Manager", "Administrator"}
+    if user != "Administrator" and not (allowed & set(frappe.get_roles(user))):
+        frappe.throw(_("Access Denied: Only Accounts L1 / Accounts Team can clear Accounts L1 audit."))
+
+    batch = frappe.get_doc("Weekly Vendor Payment Batch", batch_name)
+    _recalculate_vendor_batch_totals(batch)
+    if batch.total_invoices_count <= 0:
+        frappe.throw(_("Cannot clear an empty vendor batch. Please fetch invoices first."))
+
+    batch.status = "Pending Accounts Director"
+    batch.save(ignore_permissions=True)
+
+    for it in batch.items:
+        if it.status != "Disputed / Excluded" and it.invoice_claim and frappe.db.exists("Vendor Invoice Claim", it.invoice_claim):
+            cur_st = frappe.db.get_value("Vendor Invoice Claim", it.invoice_claim, "status")
+            if cur_st == "Pending Accounts Review":
+                frappe.db.set_value(
+                    "Vendor Invoice Claim",
+                    it.invoice_claim,
+                    {
+                        "status": "Pending Accounts L2 Approval",
+                        "workflow_state": f"Accounts L1 Cleared in Batch {batch.name}",
+                    },
+                    update_modified=False,
+                )
+
+    batch.add_comment(
+        "Comment",
+        text=f"✅ <b>Accounts L1 Audit Cleared:</b> Audited by {user} ({batch.total_invoices_count} invoices, INR {flt(batch.total_payable_amount):,.2f}) and forwarded to Accounts Director. Remarks: {remarks or 'Verified.'}",
+    )
+    frappe.db.commit()
+
+    _notify_vendor_batch_stage(
+        batch,
+        target_stage="Pending Accounts Director",
+        actor=user,
+        remarks=remarks or "Accounts L1 audit complete. Ready for Accounts Director sanction.",
+    )
+
+    return {
+        "status": "SUCCESS",
+        "batch_name": batch.name,
+        "new_status": batch.status,
+        "message": _("Accounts L1 audit cleared! Batch {0} forwarded to Accounts Director.").format(batch.name),
+    }
+
+
+@frappe.whitelist()
+def return_vendor_batch_to_accounts_l1(batch_name: str, remarks: str) -> Dict[str, Any]:
+    """
+    Accounts Director Whole-Batch Return to Accounts L1:
+    Moves batch from 'Pending Accounts Director' -> 'Pending Accounts Review' with mandatory remarks.
+    """
+    if not remarks or len(remarks.strip()) < 10:
+        frappe.throw(_("Detailed return remarks (minimum 10 characters) are mandatory."))
+
+    user = frappe.session.user
+    allowed = {"Accounts Director", "AP Director", "Accounts Manager", "System Manager", "Administrator"}
+    if user != "Administrator" and not (allowed & set(frappe.get_roles(user))):
+        frappe.throw(_("Access Denied: Only Accounts Director can return the batch to Accounts L1."))
+
+    batch = frappe.get_doc("Weekly Vendor Payment Batch", batch_name)
+    batch.status = "Pending Accounts Review"
+    batch.save(ignore_permissions=True)
+
+    for it in batch.items:
+        if it.status != "Disputed / Excluded" and it.invoice_claim and frappe.db.exists("Vendor Invoice Claim", it.invoice_claim):
+            cur_st = frappe.db.get_value("Vendor Invoice Claim", it.invoice_claim, "status")
+            if cur_st == "Pending Accounts L2 Approval":
+                frappe.db.set_value(
+                    "Vendor Invoice Claim",
+                    it.invoice_claim,
+                    {
+                        "status": "Pending Accounts Review",
+                        "workflow_state": f"Returned to Accounts L1 from Batch {batch.name}",
+                    },
+                    update_modified=False,
+                )
+
+    batch.add_comment(
+        "Comment",
+        text=f"↩️ <b>Returned to Accounts L1 by {user}:</b> {frappe.utils.escape_html(remarks.strip())}",
+    )
+    frappe.db.commit()
+
+    _notify_vendor_batch_stage(
+        batch,
+        target_stage="Pending Accounts Review",
+        actor=user,
+        remarks=remarks.strip(),
+    )
+
+    return {
+        "status": "SUCCESS",
+        "batch_name": batch.name,
+        "new_status": batch.status,
+        "message": _("Batch {0} returned to Accounts L1 for review.").format(batch.name),
+    }
+
+
+@frappe.whitelist()
+def send_back_vendor_batch_item(
+    batch_name: str,
+    invoice_claim: str,
+    return_to: str,
+    reason: str,
+) -> Dict[str, Any]:
+    """
+    Per-Invoice Send-Back inside Weekly Vendor Payment Batch:
+    - return_to == 'Employee': excludes the invoice from the batch (rest of batch proceeds!),
+      sets Vendor Invoice Claim -> 'Disputed' with Fast-Tracker origin stage & baseline amount,
+      and emails the Employee/Submitter directly.
+    - return_to == 'Accounts L1': returns that invoice to 'Pending Accounts Review' with Fast-Tracker
+      origin 'Pending Accounts L2 Approval' and emails Accounts L1 directly.
+    """
+    if not reason or len(reason.strip()) < 10:
+        frappe.throw(_("Please provide a detailed return reason (minimum 10 characters)."))
+
+    user = frappe.session.user
+    allowed = {"Accounts L1 Auditor", "Accounts User", "Accounts Manager", "Accounts Director", "AP Director", "System Manager", "Administrator"}
+    if user != "Administrator" and not (allowed & set(frappe.get_roles(user))):
+        frappe.throw(_("Access Denied: Only Accounts L1 or Accounts Director can return batch invoices."))
+
+    batch = frappe.get_doc("Weekly Vendor Payment Batch", batch_name)
+    target_row = next((r for r in batch.items if r.invoice_claim == invoice_claim), None)
+    if not target_row:
+        frappe.throw(_("Invoice '{0}' not found in batch '{1}'.").format(invoice_claim, batch_name))
+
+    origin_stage = "Pending Accounts L2 Approval" if batch.status == "Pending Accounts Director" else "Pending Accounts Review"
+    rt = (return_to or "Employee").strip()
+
+    claim = frappe.get_doc("Vendor Invoice Claim", invoice_claim)
+    baseline_amt = flt(claim.net_payable_amount or claim.total_amount or 0.0)
+
+    if rt == "Accounts L1":
+        frappe.db.set_value(
+            "Vendor Invoice Claim",
+            invoice_claim,
+            {
+                "status": "Pending Accounts Review",
+                "workflow_state": f"Returned to Accounts L1 by {user}",
+                "return_origin_stage": origin_stage,
+                "returned_by": user,
+                "return_baseline_amount": baseline_amt,
+            },
+            update_modified=True,
+        )
+        claim.add_comment("Comment", f"↩️ <b>Returned to Accounts L1 from Batch {batch.name} by {user}:</b> {frappe.utils.escape_html(reason.strip())}")
+        batch.add_comment("Comment", f"↩️ <b>Invoice {invoice_claim} returned to Accounts L1 by {user}:</b> {frappe.utils.escape_html(reason.strip())}")
+        frappe.db.commit()
+
+        l1_emails = _resolve_vendor_batch_recipients(batch.company, "Accounts L1", ["Accounts L1 Auditor", "Accounts Manager"])
+        if l1_emails:
+            claim_url = frappe.utils.get_url_to_form("Vendor Invoice Claim", invoice_claim)
+            frappe.sendmail(
+                recipients=l1_emails,
+                subject=f"[Action Required] Vendor Invoice {invoice_claim} Returned to Accounts L1",
+                message=f"<p>Vendor Invoice <b>{invoice_claim}</b> (Batch <b>{batch.name}</b>) was returned to Accounts L1 by <b>{user}</b>.</p><p><b>Reason:</b> {frappe.utils.escape_html(reason.strip())}</p><p><a href='{claim_url}'>Open Vendor Invoice Claim</a></p>",
+                reference_doctype="Vendor Invoice Claim",
+                reference_name=invoice_claim,
+            )
+        return {
+            "status": "SUCCESS",
+            "invoice_claim": invoice_claim,
+            "return_to": "Accounts L1",
+            "batch_payable": batch.total_payable_amount,
+            "message": _("Invoice {0} returned to Accounts L1.").format(invoice_claim),
+        }
+
+    # Default: Return to Employee / Submitter (exclude from batch so remaining invoices proceed smoothly)
+    target_row.status = "Disputed / Excluded"
+    _recalculate_vendor_batch_totals(batch)
+    batch.save(ignore_permissions=True)
+
+    frappe.db.set_value(
+        "Vendor Invoice Claim",
+        invoice_claim,
+        {
+            "status": "Disputed",
+            "batch_id": "",
+            "workflow_state": f"Returned to Submitter by {user}",
+            "return_origin_stage": origin_stage,
+            "returned_by": user,
+            "return_baseline_amount": baseline_amt,
+        },
+        update_modified=True,
+    )
+    claim.add_comment(
+        "Comment",
+        f"🚫 <b>Returned for Correction from Batch {batch.name} by {user}:</b> {frappe.utils.escape_html(reason.strip())} (Fast-Tracker active -> returns directly to {origin_stage} once corrected).",
+    )
+    batch.add_comment(
+        "Comment",
+        f"↩️ <b>Invoice {invoice_claim} Excluded & Returned to Employee ({claim.owner}) by {user}:</b> {frappe.utils.escape_html(reason.strip())}",
+    )
+    frappe.db.commit()
+
+    # Notify Employee / Submitter directly
+    if claim.owner and claim.owner not in ("Administrator", "Guest"):
+        claim_url = frappe.utils.get_url_to_form("Vendor Invoice Claim", invoice_claim)
+        frappe.sendmail(
+            recipients=[claim.owner],
+            subject=f"[Correction Required] Vendor Invoice {invoice_claim} Returned by {user}",
+            message=(
+                f"<p>Dear {frappe.utils.escape_html(frappe.db.get_value('User', claim.owner, 'full_name') or claim.owner)},</p>"
+                f"<p>Your Vendor Invoice Claim <b>{invoice_claim}</b> ({claim.vendor_name or ''}, INR {baseline_amt:,.2f}) was returned for correction by <b>{user}</b>.</p>"
+                f"<p><b>Reason:</b> {frappe.utils.escape_html(reason.strip())}</p>"
+                f"<p><b>⚡ Fast-Tracker Active:</b> Once corrected (if Net Payable &le; INR {baseline_amt:,.2f}), click <b>Fast-Track Resubmit</b> to send it directly back to <b>{origin_stage}</b> without repeating Manager &amp; Director approvals.</p>"
+                f"<p><a href='{claim_url}' style='display:inline-block;padding:8px 16px;background:#2563eb;color:#fff;text-decoration:none;border-radius:6px;font-weight:700;'>Fix &amp; Fast-Track Resubmit</a></p>"
+            ),
+            reference_doctype="Vendor Invoice Claim",
+            reference_name=invoice_claim,
+        )
+
+    return {
+        "status": "SUCCESS",
+        "invoice_claim": invoice_claim,
+        "return_to": "Employee",
+        "origin_stage": origin_stage,
+        "batch_payable": batch.total_payable_amount,
+        "message": _("Invoice {0} excluded from batch and returned to Submitter ({1}). Remaining batch total: INR {2:,.2f}.").format(
+            invoice_claim, claim.owner, batch.total_payable_amount
+        ),
     }

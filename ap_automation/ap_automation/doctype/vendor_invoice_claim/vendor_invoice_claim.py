@@ -1437,12 +1437,18 @@ def dispute_vendor_claim(docname: str, reason_code: str, remarks: str, return_to
     dispute_msg = f"[{now_str}] Disputed by {user} | Reason: {reason_code} | Remarks: {remarks.strip()}"
     old_variance = doc.match_variance_details or ""
     doc.match_variance_details = f"{dispute_msg}\n{old_variance}".strip()
+    origin_stage = doc.status or "Pending Accounts Review"
+    doc.return_origin_stage = origin_stage
+    doc.returned_by = user
+    doc.return_baseline_amount = flt(doc.net_payable_amount or doc.total_amount or 0.0)
+
     rt = (return_to or "").strip()
     if rt in ("Accounts L1", "Pending Accounts Review"):
         doc.status = "Pending Accounts Review"
         doc.workflow_state = f"Returned to Accounts L1: {reason_code}"
     else:
         doc.status = "Disputed"
+        doc.batch_id = ""
         doc.workflow_state = f"Returned / Disputed: {reason_code}"
     
     doc.append("approval_trail", {
@@ -2679,4 +2685,97 @@ def create_po_vendor_invoice_claim(po_name: str) -> dict:
         "status": "success",
         "claim_name": claim.name,
         "message": f"Draft Vendor Invoice Claim {claim.name} created against PO #{po.name}."
+    }
+
+
+@frappe.whitelist()
+def resubmit_vendor_invoice_claim(docname: str, remarks: str = "") -> Dict[str, Any]:
+    """
+    Smart Fast-Tracker Resubmission for Vendor Invoice Claim:
+    - If revised Net Payable <= return_baseline_amount: Fast-Tracks directly back to
+      return_origin_stage (e.g. Pending Accounts Review or Pending Accounts L2 Approval)
+      and notifies the rejecting reviewer (returned_by) directly!
+    - If revised Net Payable > return_baseline_amount: Routes through Pending Manager Approval
+      again for financial governance.
+    """
+    if not docname or not frappe.db.exists("Vendor Invoice Claim", docname):
+        frappe.throw(_("Vendor Invoice Claim '{0}' not found.").format(docname))
+
+    doc = frappe.get_doc("Vendor Invoice Claim", docname)
+    user = frappe.session.user
+
+    if doc.status not in ("Disputed", "Draft", "Rejected"):
+        frappe.throw(_("Only Disputed, Draft, or Rejected claims can be resubmitted. Current status: {0}").format(doc.status))
+
+    origin_stage = (getattr(doc, "return_origin_stage", None) or "").strip()
+    returned_by = (getattr(doc, "returned_by", None) or "").strip()
+    baseline = flt(getattr(doc, "return_baseline_amount", 0.0) or 0.0)
+    current_net = flt(doc.net_payable_amount or doc.total_amount or 0.0)
+
+    # Financial Safety Check: Fast-track only if amount did not increase above approved baseline
+    can_fast_track = bool(origin_stage) and (baseline <= 0 or current_net <= baseline + 0.01)
+
+    if can_fast_track:
+        target_status = origin_stage
+        route_note = f"⚡ Fast-Tracked directly to {target_status} (Amount INR {current_net:,.2f} <= Baseline INR {baseline:,.2f})"
+    else:
+        target_status = "Pending Manager Approval"
+        route_note = f"Amount increased (INR {current_net:,.2f} > Baseline INR {baseline:,.2f}) — routed to {target_status} for fresh approval"
+
+    doc.status = target_status
+    doc.workflow_state = f"Resubmitted by {user} -> {target_status}"
+    doc.return_origin_stage = ""
+    doc.append("approval_trail", {
+        "level_number": 0,
+        "level_name": f"Resubmitted -> {target_status}",
+        "action_taken_by": user,
+        "action": "VERIFIED",
+        "action_timestamp": frappe.utils.now_datetime(),
+        "remarks": f"{route_note}. {remarks.strip() if remarks else ''}".strip(),
+    })
+    doc.flags.ignore_validate = True
+    doc.save(ignore_permissions=True)
+
+    doc.add_comment(
+        "Comment",
+        f"🚀 <b>Claim Resubmitted by {user}:</b> {route_note}. {frappe.utils.escape_html(remarks.strip() if remarks else '')}",
+    )
+    frappe.db.commit()
+
+    # Notify the exact rejecting reviewer (or stage approvers) directly!
+    notify_to = []
+    if can_fast_track and returned_by and returned_by not in ("Administrator", "Guest"):
+        notify_to.append(returned_by)
+    else:
+        from ap_automation.services.weekly_vendor_batch_service import _resolve_vendor_batch_recipients
+        kw = "Accounts L2" if target_status == "Pending Accounts L2 Approval" else ("Accounts L1" if target_status == "Pending Accounts Review" else "Director")
+        notify_to = _resolve_vendor_batch_recipients(doc.company, kw, ["Accounts L1 Auditor", "Accounts Director"])
+
+    if notify_to:
+        try:
+            doc_url = frappe.utils.get_url_to_form("Vendor Invoice Claim", doc.name)
+            frappe.sendmail(
+                recipients=list(set(notify_to)),
+                subject=f"[Resubmitted] Vendor Invoice {doc.name} ({doc.vendor_name or ''}) -> {target_status}",
+                message=(
+                    f"<p>Vendor Invoice Claim <b>{doc.name}</b> has been corrected and resubmitted by <b>{user}</b>.</p>"
+                    f"<ul><li><b>Vendor:</b> {frappe.utils.escape_html(doc.vendor_name or '')}</li>"
+                    f"<li><b>Revised Net Payable:</b> INR {current_net:,.2f}</li>"
+                    f"<li><b>Routing:</b> {frappe.utils.escape_html(route_note)}</li>"
+                    f"<li><b>Submitter Notes:</b> {frappe.utils.escape_html(remarks or 'Corrected as requested.')}</li></ul>"
+                    f"<p><a href='{doc_url}' style='display:inline-block;padding:8px 16px;background:#059669;color:#fff;text-decoration:none;border-radius:6px;font-weight:700;'>Review Corrected Claim</a></p>"
+                ),
+                reference_doctype="Vendor Invoice Claim",
+                reference_name=doc.name,
+            )
+        except Exception as e:
+            frappe.log_error(f"Vendor claim resubmission email warning ({doc.name}): {e}", "Vendor Claim Resubmit Email")
+
+    return {
+        "status": "SUCCESS",
+        "docname": doc.name,
+        "new_status": target_status,
+        "fast_tracked": can_fast_track,
+        "notified": notify_to,
+        "message": _("Claim {0} resubmitted directly to {1}!").format(doc.name, target_status),
     }

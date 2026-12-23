@@ -103,7 +103,10 @@
   "tds_threshold_warning",
   "match_status",
   "match_variance_details",
-  "total_amount"
+  "total_amount",
+  "return_origin_stage",
+  "returned_by",
+  "return_baseline_amount"
  ],
  "fields": [
   {
@@ -808,6 +811,28 @@
    "label": "Base Spend Amount",
    "read_only": 1,
    "reqd": 0
+  },
+  {
+   "fieldname": "return_origin_stage",
+   "fieldtype": "Data",
+   "label": "Return Origin Stage (Fast-Tracker)",
+   "read_only": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "returned_by",
+   "fieldtype": "Link",
+   "options": "User",
+   "label": "Returned By",
+   "read_only": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "return_baseline_amount",
+   "fieldtype": "Currency",
+   "label": "Return Baseline Net Payable (INR)",
+   "read_only": 1,
+   "hidden": 1
   }
  ],
  "grid_page_length": 50,

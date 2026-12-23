@@ -615,6 +615,68 @@ function render_vendor_claim_approval_buttons(frm) {
         }
     });
 
+    // Fast-Tracker Banner & 1-Click Resubmit Button (When returned by Accounts L1 / Accounts Director / Director)
+    if (frm.$wrapper) frm.$wrapper.find('.ap-vic-fast-track-banner').remove();
+    if (['Disputed', 'Draft', 'Rejected'].includes(status) && frm.doc.return_origin_stage) {
+        const origin = frm.doc.return_origin_stage;
+        const ret_by = frm.doc.returned_by || 'Reviewer';
+        const base_amt = flt(frm.doc.return_baseline_amount || 0);
+        const target_lbl = origin === 'Pending Accounts Review' ? 'Accounts L1'
+            : (origin === 'Pending Accounts L2 Approval' ? 'Accounts Director' : origin);
+
+        const ft_banner = `
+            <div class="ap-vic-fast-track-banner" style="margin: 8px 0 12px 0; padding: 12px 14px; border-radius: 10px; background: #fff7ed; border: 1.5px solid #fb923c; border-left: 5px solid #ea580c; color: #7c2d12; font-size: 13px; line-height: 1.5;">
+                <div style="font-weight: 800; color: #9a3412; margin-bottom: 3px;">
+                    ⚡ Returned for Correction by ${frappe.utils.escape_html(ret_by)} — Fast-Tracker Active
+                </div>
+                <div>
+                    Fix the requested details and click <b>Fast-Track Resubmit to ${frappe.utils.escape_html(target_lbl)}</b>.
+                    ${base_amt > 0 ? `If revised Net Payable stays &le; <b>₹ ${formatINR(base_amt)}</b>, it routes directly back to <b>${frappe.utils.escape_html(target_lbl)}</b> without repeating Manager &amp; Director approvals.` : ''}
+                </div>
+            </div>
+        `;
+        const $fl = frm.$wrapper.find('.form-layout').first();
+        if ($fl.length) $fl.prepend(ft_banner);
+
+        if (is_owner || is_admin || frappe.user.has_role(['Accounts L1 Auditor', 'Accounts Manager', 'Admin L1 Approver', 'Admin L2 Approver', 'Receptionist'])) {
+            frm.add_custom_button(__('🚀 Fast-Track Resubmit to ') + target_lbl, function() {
+                const run_resubmit = () => {
+                    frappe.prompt([
+                        {
+                            fieldname: 'remarks',
+                            fieldtype: 'Small Text',
+                            label: __('Correction Notes for ') + target_lbl,
+                            default: 'Corrected as requested.'
+                        }
+                    ], function(values) {
+                        frappe.call({
+                            method: 'ap_automation.ap_automation.doctype.vendor_invoice_claim.vendor_invoice_claim.resubmit_vendor_invoice_claim',
+                            args: { docname: frm.doc.name, remarks: values.remarks || '' },
+                            freeze: true,
+                            freeze_message: __('Fast-Tracking directly to {0}...', [target_lbl]),
+                            callback: function(r) {
+                                if (r.message && r.message.status === 'SUCCESS') {
+                                    frappe.show_alert({ message: r.message.message, indicator: 'green' }, 7);
+                                    frm.reload_doc();
+                                }
+                            }
+                        });
+                    }, __('Fast-Track Resubmission'), __('Resubmit Now'));
+                };
+                if (frm.is_dirty()) {
+                    frm.save().then(run_resubmit);
+                } else {
+                    run_resubmit();
+                }
+            }).addClass('btn-success').css({
+                'background-color': '#059669',
+                'border-color': '#047857',
+                'color': '#ffffff',
+                'font-weight': '700'
+            });
+        }
+    }
+
     // Stage 1: Pending Manager Approval
     if (status === "Pending Manager Approval") {
         let is_designated_mgr = frm.doc.designated_approver && frappe.session.user === frm.doc.designated_approver;

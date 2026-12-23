@@ -102,9 +102,12 @@ function setup_vendor_batch_buttons(frm) {
     const has_accounts_role = frappe.user.has_role(['Accounts Director', 'Accounts Manager', 'Accounts L1 Auditor', 'System Manager']) || is_admin;
     const has_director_role = frappe.user.has_role(['AP Director', 'Payment Releaser', 'Accounts Director', 'System Manager']) || is_admin;
 
-    // 1. Fetch Invoices Button
+    const is_accounts_director = frappe.user.has_role(['Accounts Director', 'Accounts Manager', 'AP Director', 'System Manager']) || is_admin;
+    const active_items = (frm.doc.items || []).filter(it => it.status !== 'Disputed / Excluded' && it.invoice_claim);
+
+    // 1. Fetch Director-Approved Vendor Invoices Button (Draft & Pending Accounts Review)
     if (['Draft', 'Pending Accounts Review'].includes(status) && has_accounts_role) {
-        frm.add_custom_button(__('📥 Fetch Approved Invoices'), function() {
+        frm.add_custom_button(__('📥 Fetch Vendor Invoices'), function() {
             open_fetch_vendor_invoices_dialog(frm);
         }).addClass('btn-primary').css({
             'background-color': '#0284c7',
@@ -114,11 +117,50 @@ function setup_vendor_batch_buttons(frm) {
         });
     }
 
-    // 2. Accounts Director Authorization Button
-    if (['Draft', 'Pending Accounts Review'].includes(status) && (frappe.user.has_role(['Accounts Director', 'Accounts Manager', 'AP Director', 'System Manager']) || is_admin)) {
-        frm.add_custom_button(__('⭐ Accounts Director Sign-Off'), function() {
-            if (!frm.doc.items || frm.doc.items.length === 0) {
-                frappe.msgprint(__('Please fetch approved vendor invoices before authorizing the batch.'));
+    // 2. Accounts L1 Audit Clearance Button (Pending Accounts Review -> Pending Accounts Director)
+    if (status === 'Pending Accounts Review' && has_accounts_role) {
+        frm.add_custom_button(__('✅ Clear Accounts L1 Audit'), function() {
+            if (!active_items.length) {
+                frappe.msgprint(__('Please fetch vendor invoices before clearing Accounts L1 audit.'));
+                return;
+            }
+            frappe.prompt([
+                {
+                    fieldname: 'remarks',
+                    fieldtype: 'Small Text',
+                    label: __('Accounts L1 Audit Remarks'),
+                    default: 'Verified bills, GST, TDS, and bank details. Forwarded to Accounts Director.'
+                }
+            ], function(values) {
+                frappe.call({
+                    method: 'ap_automation.services.weekly_vendor_batch_service.approve_vendor_batch_by_accounts_l1',
+                    args: { batch_name: frm.doc.name, remarks: values.remarks || '' },
+                    freeze: true,
+                    freeze_message: __('Clearing Accounts L1 Audit & Notifying Accounts Director...'),
+                    callback: function(r) {
+                        if (r.message && r.message.status === 'SUCCESS') {
+                            frappe.show_alert({ message: r.message.message, indicator: 'green' }, 7);
+                            frm.reload_doc();
+                        }
+                    }
+                });
+            }, __('Accounts L1 Audit Clearance'), __('Forward to Accounts Director'));
+        }).addClass('btn-success').css({ 'font-weight': '700' });
+    }
+
+    // 2B. Return Single Invoice Button (Accounts L1 -> Employee; Accounts Director -> Accounts L1 or Employee)
+    if (['Pending Accounts Review', 'Pending Accounts Director'].includes(status) && active_items.length > 0 && has_accounts_role) {
+        const allow_l1_return = (status === 'Pending Accounts Director' && is_accounts_director);
+        frm.add_custom_button(__('↩️ Return Invoice'), function() {
+            open_return_vendor_batch_item_dialog(frm, active_items, allow_l1_return);
+        }).addClass('btn-danger');
+    }
+
+    // 2C. Accounts Director Sign-Off & Return Batch to L1 (Pending Accounts Director)
+    if (status === 'Pending Accounts Director' && is_accounts_director) {
+        frm.add_custom_button(__('⭐ Approve Batch (Accounts Director)'), function() {
+            if (!active_items.length) {
+                frappe.msgprint(__('No active invoices remaining in batch to approve.'));
                 return;
             }
             frappe.prompt([
@@ -131,10 +173,7 @@ function setup_vendor_batch_buttons(frm) {
             ], function(values) {
                 frappe.call({
                     method: 'ap_automation.services.weekly_vendor_batch_service.authorize_vendor_batch_by_accounts_director',
-                    args: {
-                        batch_name: frm.doc.name,
-                        remarks: values.remarks
-                    },
+                    args: { batch_name: frm.doc.name, remarks: values.remarks },
                     freeze: true,
                     freeze_message: __('Authorizing Batch and Unlocking IDFC Disbursal...'),
                     callback: function(r) {
@@ -145,7 +184,40 @@ function setup_vendor_batch_buttons(frm) {
                     }
                 });
             }, __('Accounts Director Authorization'), __('Approve & Unlock IDFC Disbursal'));
-        }).addClass('btn-success');
+        }).addClass('btn-primary').css({
+            'background-color': '#4f46e5',
+            'border-color': '#4338ca',
+            'color': '#ffffff',
+            'font-weight': '700'
+        });
+
+        frm.add_custom_button(__('↩️ Return Batch to Accounts L1'), function() {
+            frappe.prompt([
+                {
+                    fieldname: 'remarks',
+                    fieldtype: 'Small Text',
+                    label: __('Mandatory Reason for Returning Batch to Accounts L1 (Min 10 chars)'),
+                    reqd: 1
+                }
+            ], function(values) {
+                if (!values.remarks || values.remarks.trim().length < 10) {
+                    frappe.msgprint(__('Please provide at least 10 characters explaining what Accounts L1 needs to verify.'));
+                    return;
+                }
+                frappe.call({
+                    method: 'ap_automation.services.weekly_vendor_batch_service.return_vendor_batch_to_accounts_l1',
+                    args: { batch_name: frm.doc.name, remarks: values.remarks.trim() },
+                    freeze: true,
+                    freeze_message: __('Returning Batch to Accounts L1...'),
+                    callback: function(r) {
+                        if (r.message && r.message.status === 'SUCCESS') {
+                            frappe.show_alert({ message: r.message.message, indicator: 'orange' }, 7);
+                            frm.reload_doc();
+                        }
+                    }
+                });
+            }, __('Return Batch to Accounts L1'), __('Return to Accounts L1'));
+        }).addClass('btn-danger');
     }
 
     // 3. IDFC Bank Disbursal Excel Download (.xlsx)
@@ -355,4 +427,66 @@ function open_fetch_vendor_invoices_dialog(frm) {
 
     d.show();
     update_preview(d);
+}
+
+
+function open_return_vendor_batch_item_dialog(frm, active_items, allow_l1_return) {
+    const inv_options = active_items.map(it => `${it.invoice_claim} | ${it.supplier_name || it.supplier || 'Vendor'} (₹${format_currency(it.net_payable_amount)})`);
+    const return_targets = allow_l1_return ? ['Accounts L1', 'Employee'] : ['Employee'];
+
+    const d = new frappe.ui.Dialog({
+        title: __('Return / Send Back Vendor Invoice'),
+        fields: [
+            {
+                fieldname: 'invoice_choice',
+                fieldtype: 'Select',
+                label: __('Select Vendor Invoice to Return'),
+                options: inv_options.join('\n'),
+                default: inv_options[0],
+                reqd: 1
+            },
+            {
+                fieldname: 'return_to',
+                fieldtype: 'Select',
+                label: __('Return To'),
+                options: return_targets.join('\n'),
+                default: return_targets[0],
+                reqd: 1,
+                description: __('Returning to Employee excludes this invoice from the batch so other invoices can proceed. Once fixed, the employee can Fast-Track Resubmit directly back to you.')
+            },
+            {
+                fieldname: 'reason',
+                fieldtype: 'Small Text',
+                label: __('Mandatory Reason / Correction Required (Min 10 characters)'),
+                reqd: 1
+            }
+        ],
+        primary_action_label: __('Return Invoice'),
+        primary_action(values) {
+            if (!values.reason || values.reason.trim().length < 10) {
+                frappe.msgprint(__('Please enter a detailed reason (minimum 10 characters).'));
+                return;
+            }
+            const inv_name = (values.invoice_choice || '').split(' | ')[0].trim();
+            d.hide();
+            frappe.call({
+                method: 'ap_automation.services.weekly_vendor_batch_service.send_back_vendor_batch_item',
+                args: {
+                    batch_name: frm.doc.name,
+                    invoice_claim: inv_name,
+                    return_to: values.return_to,
+                    reason: values.reason.trim()
+                },
+                freeze: true,
+                freeze_message: __('Returning {0} to {1}...', [inv_name, values.return_to]),
+                callback(r) {
+                    if (r.message && r.message.status === 'SUCCESS') {
+                        frappe.show_alert({ message: r.message.message, indicator: 'orange' }, 7);
+                        frm.reload_doc();
+                    }
+                }
+            });
+        }
+    });
+    d.show();
 }
