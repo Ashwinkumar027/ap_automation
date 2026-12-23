@@ -84,9 +84,11 @@ class TestIDFCBankExcelGenerator(unittest.TestCase):
         self.assertEqual(ws.cell(3, 7).number_format, "0.00")
         self.assertEqual(ws.cell(3, 8).value, "INR")
 
-    def test_02_debit_account_fallback(self):
-        acc = get_company_debit_account(None)
-        self.assertEqual(acc, "10173678610")
+    def test_02_debit_account_no_hardcoded_fallback(self):
+        # Unconfigured / None company must NOT silently fall back to ACM's hardcoded account
+        self.assertEqual(get_company_debit_account(None, raise_if_missing=False), "")
+        with self.assertRaises(frappe.ValidationError):
+            get_company_debit_account("__NON_EXISTENT_ENTITY_QA__")
 
     def test_03_report_columns(self):
         cols = get_columns()
