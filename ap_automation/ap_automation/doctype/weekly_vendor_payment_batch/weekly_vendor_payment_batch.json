@@ -65,7 +65,7 @@
    "fieldtype": "Select",
    "in_list_view": 1,
    "label": "Batch Status",
-   "options": "Draft\nPending Accounts Review\nApproved for Payment\nPaid\nCancelled"
+   "options": "Draft\nPending Accounts Review\nPending Accounts Director\nApproved for Payment\nPaid\nCancelled"
   },
   {
    "fieldname": "cb_metrics",
