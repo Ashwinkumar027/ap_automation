@@ -434,7 +434,8 @@
    "fieldname": "signatory_signature_hash",
    "fieldtype": "Data",
    "label": "Digital Signature Cryptographic Hash",
-   "read_only": 1
+   "read_only": 1,
+   "no_copy": 1
   },
   {
    "fieldname": "sec_terms",
@@ -457,13 +458,15 @@
    "fieldtype": "Select",
    "in_list_view": 1,
    "label": "Vendor E-Sign Status",
-   "options": "Not Sent\nSent to Vendor\nDigitally Signed\nRejected by Vendor"
+   "options": "Not Sent\nSent to Vendor\nDigitally Signed\nRejected by Vendor",
+   "no_copy": 1
   },
   {
    "fieldname": "vendor_sign_url",
    "fieldtype": "Data",
    "label": "Vendor Signature Portal Link",
-   "read_only": 1
+   "read_only": 1,
+   "no_copy": 1
   },
   {
    "fieldname": "col_break_esign",
@@ -473,25 +476,29 @@
    "fieldname": "vendor_signed_by",
    "fieldtype": "Data",
    "label": "Signed by Representative",
-   "read_only": 1
+   "read_only": 1,
+   "no_copy": 1
   },
   {
    "fieldname": "vendor_signed_ip",
    "fieldtype": "Data",
    "label": "Signer IP Address",
-   "read_only": 1
+   "read_only": 1,
+   "no_copy": 1
   },
   {
    "fieldname": "vendor_signed_timestamp",
    "fieldtype": "Datetime",
    "label": "Signed Timestamp",
-   "read_only": 1
+   "read_only": 1,
+   "no_copy": 1
   },
   {
    "fieldname": "vendor_signature_image",
    "fieldtype": "Attach Image",
    "label": "Vendor Signature Stamp",
-   "read_only": 1
+   "read_only": 1,
+   "no_copy": 1
   },
   {
    "fieldname": "sec_workflow",
@@ -505,7 +512,8 @@
    "in_list_view": 1,
    "label": "PO Status",
    "options": "Draft\nPending Assistant Manager Review\nPending Manager Review\nPending Admin Manager Review\nPending HoD Approval\nAwaiting Vendor E-Signature\nActive PO\nCompleted / Invoiced\nSuperseded / Revised\nCancelled",
-   "read_only": 1
+   "read_only": 1,
+   "no_copy": 1
   },
   {
    "fieldname": "sec_procurement",
@@ -558,14 +566,16 @@
    "fieldtype": "Link",
    "label": "Original PO Reference",
    "options": "AP Purchase Order",
-   "read_only": 1
+   "read_only": 1,
+   "no_copy": 1
   },
   {
    "fieldname": "previous_po_version",
    "fieldtype": "Link",
    "label": "Preceding PO Version",
    "options": "AP Purchase Order",
-   "read_only": 1
+   "read_only": 1,
+   "no_copy": 1
   },
   {
    "default": "1",
@@ -578,39 +588,45 @@
    "fieldname": "revision_reason",
    "fieldtype": "Small Text",
    "label": "Revision Reason / Remarks",
-   "read_only": 1
+   "read_only": 1,
+   "no_copy": 1
   },
   {
    "fieldname": "cancellation_reason",
    "fieldtype": "Small Text",
    "label": "Cancellation Reason",
-   "read_only": 1
+   "read_only": 1,
+   "no_copy": 1
   },
   {
    "fieldname": "cancelled_by",
    "fieldtype": "Link",
    "label": "Cancelled By",
    "options": "User",
-   "read_only": 1
+   "read_only": 1,
+   "no_copy": 1
   },
   {
    "fieldname": "cancelled_on",
    "fieldtype": "Datetime",
    "label": "Cancelled On",
-   "read_only": 1
+   "read_only": 1,
+   "no_copy": 1
   },
   {
    "fieldname": "rejection_reason",
    "fieldtype": "Small Text",
    "label": "Rejection / Return Reason",
-   "read_only": 1
+   "read_only": 1,
+   "no_copy": 1
   },
   {
    "fieldname": "assistant_manager_reviewer",
    "fieldtype": "Link",
    "label": "Assistant Manager Reviewer",
    "options": "User",
-   "read_only": 1
+   "read_only": 1,
+   "no_copy": 1
   },
   {
    "fieldname": "assistant_manager_reviewed_on",
@@ -635,7 +651,7 @@
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-11-18 15:40:00.000000",
+ "modified": "2026-12-23 16:43:52.000000",
  "modified_by": "Administrator",
  "module": "AP Automation",
  "name": "AP Purchase Order",

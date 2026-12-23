@@ -309,7 +309,7 @@ class APPurchaseOrder(Document):
 
     def validate_procurement_quotations(self, is_submitting: bool = False):
         """Validates quotation requirements based on procurement type upon submission."""
-        if not is_submitting and self.status in ("Draft", "", None):
+        if not is_submitting and self.status in ("Draft", "Cancelled", "Superseded / Revised", "", None):
             return
 
         ptype = getattr(self, "procurement_type", None) or "Multiple Vendors (Competitive Bidding)"
@@ -524,15 +524,74 @@ class APPurchaseOrder(Document):
     def reject_by_hod(self, remarks: str = "Commercial discrepancy"):
         return self.return_po(remarks)
 
+    def before_insert(self):
+        """Guarantees any newly created or duplicated PO always starts cleanly in Draft without copied Cancel/Sign state."""
+        if not getattr(self.flags, "allow_non_draft_insert", False):
+            if getattr(self, "status", None) not in ("Draft", "", None):
+                self._reset_po_to_draft_state()
+
+    def _assert_no_active_vendor_invoice(self):
+        """Blocks reopening/resetting a PO to Draft if an active Vendor Invoice Claim is already linked."""
+        linked = frappe.get_all(
+            "Vendor Invoice Claim",
+            filters={
+                "purchase_order": self.name,
+                "status": ["not in", ["Cancelled", "Rejected"]],
+            },
+            fields=["name", "status"],
+            limit=3,
+        )
+        if linked:
+            refs = ", ".join(f"{r.name} ({r.status})" for r in linked)
+            frappe.throw(
+                _("Cannot reopen Purchase Order {0} to Draft because active Vendor Invoice Claim(s) are already linked: {1}. "
+                  "Please cancel/unlink the invoice claim first.").format(self.name, refs)
+            )
+
+    def _reset_po_to_draft_state(self):
+        """Clears workflow, approval, cancellation, and vendor e-sign fields so PO can be edited & resubmitted cleanly."""
+        self.status = "Draft"
+        self.cancellation_reason = None
+        self.cancelled_by = None
+        self.cancelled_on = None
+        self.rejection_reason = None
+        self.signatory_signature_hash = None
+        self.vendor_sign_status = "Not Sent"
+        self.vendor_sign_url = None
+        self.vendor_signed_by = None
+        self.vendor_signed_ip = None
+        self.vendor_signed_timestamp = None
+        self.vendor_signature_image = None
+        for f in ("assistant_manager_reviewer", "admin_manager_reviewer", "hod_approver"):
+            if hasattr(self, f):
+                setattr(self, f, None)
+
     @frappe.whitelist()
-    def cancel_po(self, reason: str = "", remarks: Optional[str] = None, **kwargs):
-        reason = reason or remarks or "" 
-        """Cancels an existing PO with mandatory remarks."""
+    def cancel_po(self, reason: str = "", remarks: Optional[str] = None, reopen_as_draft: int = 0, **kwargs):
+        reason = reason or remarks or ""
+        """Cancels an existing PO with mandatory remarks. If reopen_as_draft=1, immediately resets to Draft for editing & resubmission."""
         if not reason or len(reason.strip()) < 10:
             frappe.throw(_("A cancellation reason (minimum 10 characters) is mandatory."))
 
         if self.status == "Cancelled":
             frappe.throw(_("Purchase Order is already cancelled."))
+
+        if int(reopen_as_draft or 0) == 1:
+            self._assert_no_active_vendor_invoice()
+            prev_status = self.status
+            self._reset_po_to_draft_state()
+            self.flags.ignore_permissions = True
+            self.save()
+
+            self.add_comment(
+                "Comment",
+                f"Purchase Order cancelled from '{prev_status}' and reopened as Draft for editing & resubmission by {frappe.session.user}. Reason: {reason.strip()}"
+            )
+            return {
+                "status": "reopened_draft",
+                "po_status": "Draft",
+                "message": f"Purchase Order #{self.name} cancelled and reopened as Draft. You can now edit values and resubmit."
+            }
 
         self.status = "Cancelled"
         self.cancellation_reason = reason.strip()
@@ -552,7 +611,41 @@ class APPurchaseOrder(Document):
         except Exception as e:
             frappe.log_error(f"PO cancellation notification error: {e}")
 
-        return {"status": "success", "message": f"Purchase Order #{self.name} cancelled successfully."}
+        return {"status": "success", "po_status": "Cancelled", "message": f"Purchase Order #{self.name} cancelled successfully."}
+
+    @frappe.whitelist()
+    def reopen_as_draft(self, reason: str = "") -> Dict[str, Any]:
+        """Reopens a Cancelled Purchase Order back to Draft so the user can modify items/rates and resubmit."""
+        user = frappe.session.user
+        user_roles = set(frappe.get_roles(user)) if user else set()
+        allowed_roles = {
+            "Admin L1 Approver", "Admin L2 Approver", "Admin Manager",
+            "Accounts L1 Auditor", "Accounts Director", "Accounts Manager",
+            "AP Director", "System Manager", "Administrator"
+        }
+        is_owner = (user == self.owner) or (user == getattr(self, "spoc_user", None))
+        if user != "Administrator" and not is_owner and not user_roles.intersection(allowed_roles):
+            frappe.throw(_("Access Denied: Only the PO creator, Admin, Accounts, or System Manager can reopen a cancelled PO."), frappe.PermissionError)
+
+        if self.status != "Cancelled":
+            frappe.throw(_("Only a 'Cancelled' Purchase Order can be reopened as Draft (current status: '{0}').").format(self.status))
+
+        self._assert_no_active_vendor_invoice()
+        self._reset_po_to_draft_state()
+        self.flags.ignore_permissions = True
+        self.save()
+
+        note = f" Reason: {reason.strip()}" if reason and reason.strip() else ""
+        self.add_comment(
+            "Comment",
+            f"Purchase Order reopened from 'Cancelled' to 'Draft' by {user} for editing & resubmission.{note}"
+        )
+        frappe.db.commit()
+        return {
+            "status": "success",
+            "po_status": "Draft",
+            "message": f"Purchase Order #{self.name} reopened as Draft. You can now edit and submit for approval."
+        }
 
     @frappe.whitelist()
     def revise_po(self, reason: str) -> Dict[str, Any]:
