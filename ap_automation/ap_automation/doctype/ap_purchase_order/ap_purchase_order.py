@@ -244,6 +244,8 @@ class APPurchaseOrder(Document):
 
     def calculate_line_items_and_taxes(self):
         """Calculates line item subtotals and dynamic location-based GST (IGST vs CGST/SGST)."""
+        gross_total = 0.0
+        total_discount = 0.0
         net_taxable = 0.0
         total_gst = 0.0
 
@@ -276,9 +278,13 @@ class APPurchaseOrder(Document):
             item.gst_amount = gst_val
             item.total_amount = round(taxable + gst_val, 2)
 
+            gross_total += round(qty * rate, 2)
+            total_discount += discount
             net_taxable += taxable
             total_gst += gst_val
 
+        self.gross_total_amount = round(gross_total, 2)
+        self.total_discount_amount = round(total_discount, 2)
         self.net_taxable_value = round(net_taxable, 2)
         self.total_gst_amount = round(total_gst, 2)
         self.grand_total = round(net_taxable + total_gst, 2)

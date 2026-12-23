@@ -169,6 +169,8 @@ frappe.ui.form.on('AP Purchase Order', {
     },
 
     calculate_totals: function(frm) {
+        let gross_total = 0.0;
+        let total_discount = 0.0;
         let net_taxable = 0.0;
         let total_gst = 0.0;
 
@@ -191,11 +193,15 @@ frappe.ui.form.on('AP Purchase Order', {
             row.gst_amount = gst_val;
             row.total_amount = taxable + gst_val;
 
+            gross_total += (qty * rate);
+            total_discount += disc;
             net_taxable += taxable;
             total_gst += gst_val;
         });
 
-        frm.set_value('net_taxable_value', net_taxable);
+        frm.set_value('gross_total_amount', Math.round(gross_total * 100) / 100);
+        frm.set_value('total_discount_amount', Math.round(total_discount * 100) / 100);
+        frm.set_value('net_taxable_value', Math.round(net_taxable * 100) / 100);
         frm.set_value('total_gst_amount', total_gst);
         let grand = net_taxable + total_gst;
         frm.set_value('grand_total', grand);
@@ -220,7 +226,7 @@ frappe.ui.form.on('AP Purchase Order', {
         frm.set_value('advance_amount', adv_val);
         frm.set_value('balance_due_on_completion', grand - adv_val);
 
-        frm.refresh_fields(['items', 'net_taxable_value', 'total_gst_amount', 'grand_total', 'cgst_amount', 'sgst_amount', 'igst_amount', 'gst_type', 'advance_amount', 'balance_due_on_completion']);
+        frm.refresh_fields(['items', 'gross_total_amount', 'total_discount_amount', 'net_taxable_value', 'total_gst_amount', 'grand_total', 'cgst_amount', 'sgst_amount', 'igst_amount', 'gst_type', 'advance_amount', 'balance_due_on_completion']);
         update_dynamic_commercial_pills(frm);
     }
 });
