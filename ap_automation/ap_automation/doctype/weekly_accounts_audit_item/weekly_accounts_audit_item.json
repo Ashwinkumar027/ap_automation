@@ -94,11 +94,9 @@
   {
    "columns": 2,
    "fieldname": "expense_head",
-   "fieldtype": "Link",
+   "fieldtype": "Data",
    "in_list_view": 1,
-   "label": "Expenses of Head",
-   "options": "AP Expense Head Master",
-   "ignore_user_permissions": 1
+   "label": "Expenses of Head"
   },
   {
    "fieldname": "claim_date",
@@ -176,7 +174,7 @@
  "index_web_pages_for_search": 1,
  "istable": 1,
  "links": [],
- "modified": "2026-12-23 12:15:00.000000",
+ "modified": "2026-12-23 12:50:14.000000",
  "modified_by": "Administrator",
  "module": "AP Automation",
  "name": "Weekly Accounts Audit Item",

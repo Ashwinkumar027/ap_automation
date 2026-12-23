@@ -397,6 +397,13 @@ frappe.ui.form.on('Employee Reimbursement Claim', {
         }
 
         toggle_category_sections(frm, false);
+        toggle_per_diem_fields(frm);
+        if (!cint(frm.doc.is_per_diem_claimed)) {
+            if (parseFloat(frm.doc.per_diem_amount || 0) !== 0) {
+                frm.doc.per_diem_amount = 0;
+                frm.refresh_field('per_diem_amount');
+            }
+        }
         setup_expense_subtype_query(frm);
         toggle_branch_expense_column(frm);
         toggle_line_company_column(frm);
@@ -599,18 +606,44 @@ frappe.ui.form.on('Employee Reimbursement Claim', {
 
     is_per_diem_claimed: function(frm) {
         toggle_per_diem_fields(frm);
-        let days = parseInt(frm.doc.per_diem_days || 1, 10);
-        if (frm.doc.is_per_diem_claimed && days > 1 && (!frm.doc.per_diem_breakdown || frm.doc.per_diem_breakdown.length === 0)) {
-            generate_per_diem_breakdown(frm, days);
+        if (cint(frm.doc.is_per_diem_claimed)) {
+            let days = parseInt(frm.doc.per_diem_days || 0, 10);
+            if (!days || days < 1) {
+                days = 1;
+                frm.set_value('per_diem_days', 1);
+            }
+            if (!cint(frm.doc.claim_breakfast) && !cint(frm.doc.claim_lunch) && !cint(frm.doc.claim_dinner)) {
+                frm.set_value('claim_breakfast', 1);
+                frm.set_value('claim_lunch', 1);
+                frm.set_value('claim_dinner', 1);
+            }
+            if (days > 1) {
+                sync_per_diem_breakdown_rows(frm, days);
+            }
+        } else {
+            frm.set_value('per_diem_days', 0);
+            frm.set_value('claim_breakfast', 0);
+            frm.set_value('claim_lunch', 0);
+            frm.set_value('claim_dinner', 0);
+            frm.set_value('per_diem_amount', 0);
+            frm.clear_table('per_diem_breakdown');
+            frm.refresh_field('per_diem_breakdown');
         }
         update_multi_leg_travel_calculations(frm);
     },
 
     per_diem_days: function(frm) {
-        let days = parseInt(frm.doc.per_diem_days || 1, 10);
-        if (frm.doc.is_per_diem_claimed && days > 1 && (!frm.doc.per_diem_breakdown || frm.doc.per_diem_breakdown.length === 0)) {
-            generate_per_diem_breakdown(frm, days);
+        if (!cint(frm.doc.is_per_diem_claimed)) {
+            update_multi_leg_travel_calculations(frm);
+            return;
         }
+        let days = parseInt(frm.doc.per_diem_days || 0, 10);
+        if (isNaN(days) || days < 1) {
+            days = 1;
+            frm.doc.per_diem_days = 1;
+            frm.refresh_field('per_diem_days');
+        }
+        sync_per_diem_breakdown_rows(frm, days);
         update_multi_leg_travel_calculations(frm);
     },
 
@@ -726,6 +759,17 @@ frappe.ui.form.on('Employee Reimbursement Claim', {
                         message: __('⚠️ <b>HRMS Hierarchy Error</b>:<br>No Reporting Manager is mapped for Employee <b>' + frm.doc.employee + '</b> (' + (frm.doc.employee_name || '') + ').<br><br>Please contact HR to assign the <b>Reports To</b> manager in Employee Master before submitting this claim.'),
                         indicator: 'red'
                     });
+                    return;
+                }
+
+                const remarksVal = String(frm.doc.claim_remarks || '').trim();
+                if (remarksVal.length < 5) {
+                    frappe.msgprint({
+                        title: __('Claim Remarks Required'),
+                        message: __('📝 <b>Mandatory Requirement</b>:<br>Please enter why you are claiming these expenses in the <b>Claim Remarks / Reason for Expense</b> field (at least 5 characters) before submitting.'),
+                        indicator: 'red'
+                    });
+                    frm.scroll_to_field('claim_remarks');
                     return;
                 }
 
@@ -2050,6 +2094,57 @@ function recalculate_single_per_diem_row(frm, cdt, cdn) {
     update_multi_leg_travel_calculations(frm);
 }
 
+function sync_per_diem_breakdown_rows(frm, num_days) {
+    const target_days = parseInt(num_days || 1, 10);
+    if (target_days <= 1) {
+        if (frm.doc.per_diem_breakdown && frm.doc.per_diem_breakdown.length > 0) {
+            frm.clear_table('per_diem_breakdown');
+            frm.refresh_field('per_diem_breakdown');
+        }
+        return;
+    }
+
+    const existing = frm.doc.per_diem_breakdown || [];
+    if (existing.length === target_days) {
+        return;
+    }
+
+    if (existing.length > target_days) {
+        // Shrink breakdown to target_days while keeping user edits on remaining rows
+        frm.doc.per_diem_breakdown = existing.slice(0, target_days);
+        frm.doc.per_diem_breakdown.forEach((r, idx) => { r.idx = idx + 1; });
+        frm.refresh_field('per_diem_breakdown');
+        return;
+    }
+
+    // Grow breakdown from existing.length up to target_days
+    let start_date = frm.doc.posting_date || frappe.datetime.nowdate();
+    if (existing.length > 0 && existing[existing.length - 1].travel_date) {
+        let last = frappe.datetime.str_to_obj(existing[existing.length - 1].travel_date);
+        last.setDate(last.getDate() + 1);
+        start_date = frappe.datetime.obj_to_str(last);
+    } else if (frm.doc.client_visit_legs && frm.doc.client_visit_legs.length > 0 && frm.doc.client_visit_legs[0].visit_date) {
+        start_date = frm.doc.client_visit_legs[0].visit_date;
+    }
+
+    let cur = frappe.datetime.str_to_obj(start_date);
+    for (let i = existing.length; i < target_days; i++) {
+        let d_str = frappe.datetime.obj_to_str(cur);
+        let row = frm.add_child('per_diem_breakdown');
+        row.travel_date = d_str;
+        if (existing.length === 0 && target_days > 1 && i === 0) {
+            row.claim_breakfast = 0; row.claim_lunch = 1; row.claim_dinner = 1; row.remarks = 'Departure Day';
+        } else if (target_days > 1 && i === target_days - 1) {
+            row.claim_breakfast = 1; row.claim_lunch = 1; row.claim_dinner = 0; row.remarks = 'Return Day (Reach home before 7 PM)';
+        } else {
+            row.claim_breakfast = 1; row.claim_lunch = 1; row.claim_dinner = 1; row.remarks = 'Full Day Travel';
+        }
+        row.day_amount = (row.claim_breakfast ? 100 : 0) + (row.claim_lunch ? 200 : 0) + (row.claim_dinner ? 200 : 0);
+        cur.setDate(cur.getDate() + 1);
+    }
+    frm.refresh_field('per_diem_breakdown');
+}
+
 function generate_per_diem_breakdown(frm, num_days) {
     if (!num_days || num_days <= 0) num_days = parseInt(frm.doc.per_diem_days || 1, 10);
     let start_date = frm.doc.posting_date || frappe.datetime.nowdate();
@@ -2290,9 +2385,9 @@ function update_multi_leg_travel_calculations(frm) {
             }
         } else {
             let daily_rate = 0.0;
-            if (frm.doc.claim_breakfast !== 0) daily_rate += 100.0;
-            if (frm.doc.claim_lunch !== 0) daily_rate += 200.0;
-            if (frm.doc.claim_dinner !== 0) daily_rate += 200.0;
+            if (cint(frm.doc.claim_breakfast) === 1) daily_rate += 100.0;
+            if (cint(frm.doc.claim_lunch) === 1) daily_rate += 200.0;
+            if (cint(frm.doc.claim_dinner) === 1) daily_rate += 200.0;
             const days = parseInt(frm.doc.per_diem_days || 1, 10);
             per_diem = days * daily_rate;
         }

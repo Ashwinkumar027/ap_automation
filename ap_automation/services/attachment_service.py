@@ -439,6 +439,114 @@ def get_all_claim_attachments(doctype: str, docname: str) -> List[Dict[str, Any]
                 bill_no=str(doc.get("name", "")), file_url=file_url,
             ))
 
+    # 5. Include Daily Food Per Diem Breakdown Card for Employee Reimbursement Claim
+    if doctype == "Employee Reimbursement Claim" and int(getattr(doc, "is_per_diem_claimed", 0) or 0) == 1:
+        pd_amt = float(getattr(doc, "per_diem_amount", 0.0) or 0.0)
+        if pd_amt > 0:
+            pd_days = int(getattr(doc, "per_diem_days", 1) or 1)
+            pd_note = str(getattr(doc, "per_diem_meals_note", "") or "").strip()
+            pd_rows = getattr(doc, "per_diem_breakdown", []) or []
+            rows_html = ""
+            if pd_rows:
+                for idx_r, r in enumerate(pd_rows, start=1):
+                    b_ok = "✅ ₹100" if int(getattr(r, "claim_breakfast", 0) or 0) else "—"
+                    l_ok = "✅ ₹200" if int(getattr(r, "claim_lunch", 0) or 0) else "—"
+                    d_ok = "✅ ₹200" if int(getattr(r, "claim_dinner", 0) or 0) else "—"
+                    day_amt = float(getattr(r, "day_amount", 0.0) or 0.0)
+                    t_date = frappe.utils.escape_html(str(getattr(r, "travel_date", "") or ""))
+                    rem_r = frappe.utils.escape_html(str(getattr(r, "remarks", "") or ""))
+                    rows_html += (
+                        f"<tr>"
+                        f"<td style='padding:8px 10px;border-bottom:1px solid #e2e8f0;text-align:center;'>{idx_r}</td>"
+                        f"<td style='padding:8px 10px;border-bottom:1px solid #e2e8f0;font-weight:600;'>{t_date}</td>"
+                        f"<td style='padding:8px 10px;border-bottom:1px solid #e2e8f0;text-align:center;'>{b_ok}</td>"
+                        f"<td style='padding:8px 10px;border-bottom:1px solid #e2e8f0;text-align:center;'>{l_ok}</td>"
+                        f"<td style='padding:8px 10px;border-bottom:1px solid #e2e8f0;text-align:center;'>{d_ok}</td>"
+                        f"<td style='padding:8px 10px;border-bottom:1px solid #e2e8f0;text-align:right;font-weight:700;color:#0f766e;'>₹ {day_amt:,.2f}</td>"
+                        f"<td style='padding:8px 10px;border-bottom:1px solid #e2e8f0;color:#475569;'>{rem_r}</td>"
+                        f"</tr>"
+                    )
+            else:
+                b_ok = "✅ ₹100" if int(getattr(doc, "claim_breakfast", 0) or 0) else "—"
+                l_ok = "✅ ₹200" if int(getattr(doc, "claim_lunch", 0) or 0) else "—"
+                d_ok = "✅ ₹200" if int(getattr(doc, "claim_dinner", 0) or 0) else "—"
+                rows_html = (
+                    f"<tr>"
+                    f"<td style='padding:8px 10px;border-bottom:1px solid #e2e8f0;text-align:center;'>1</td>"
+                    f"<td style='padding:8px 10px;border-bottom:1px solid #e2e8f0;font-weight:600;'>{pd_days} Day(s) Flat</td>"
+                    f"<td style='padding:8px 10px;border-bottom:1px solid #e2e8f0;text-align:center;'>{b_ok}</td>"
+                    f"<td style='padding:8px 10px;border-bottom:1px solid #e2e8f0;text-align:center;'>{l_ok}</td>"
+                    f"<td style='padding:8px 10px;border-bottom:1px solid #e2e8f0;text-align:center;'>{d_ok}</td>"
+                    f"<td style='padding:8px 10px;border-bottom:1px solid #e2e8f0;text-align:right;font-weight:700;color:#0f766e;'>₹ {pd_amt:,.2f}</td>"
+                    f"<td style='padding:8px 10px;border-bottom:1px solid #e2e8f0;color:#475569;'>{frappe.utils.escape_html(pd_note or 'Standard Daily Food Per Diem')}</td>"
+                    f"</tr>"
+                )
+
+            emp_disp = frappe.utils.escape_html(str(getattr(doc, "employee_name", "") or getattr(doc, "employee", "") or ""))
+            note_banner = (
+                f"<div style='margin-top:12px;padding:8px 12px;background:#fffbeb;border:1px solid #fde68a;border-radius:6px;font-size:12px;color:#92400e;'>"
+                f"<b>Meals Provided / Remarks:</b> {frappe.utils.escape_html(pd_note)}</div>"
+            ) if pd_note else ""
+
+            pd_html = f"""
+                <div style="background:#ffffff;border:1px solid #cbd5e1;border-radius:10px;padding:20px;max-width:780px;width:100%;margin:auto;text-align:left;box-shadow:0 4px 16px rgba(15,23,42,0.08);">
+                    <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:2px solid #e2e8f0;padding-bottom:12px;margin-bottom:14px;">
+                        <div>
+                            <div style="font-size:11px;font-weight:700;text-transform:uppercase;color:#b45309;letter-spacing:0.5px;">🍽️ Daily Food Per Diem Policy Breakdown</div>
+                            <div style="font-size:17px;font-weight:800;color:#0f172a;margin-top:2px;">{emp_disp} — {pd_days} Day(s)</div>
+                        </div>
+                        <div style="text-align:right;background:#ecfdf5;border:1px solid #a7f3d0;padding:8px 14px;border-radius:8px;">
+                            <div style="font-size:10px;font-weight:700;color:#047857;text-transform:uppercase;">Total Per Diem</div>
+                            <div style="font-size:18px;font-weight:800;color:#065f46;">₹ {pd_amt:,.2f}</div>
+                        </div>
+                    </div>
+                    <table style="width:100%;border-collapse:collapse;font-size:12px;">
+                        <thead>
+                            <tr style="background:#f1f5f9;color:#334155;">
+                                <th style="padding:8px 10px;text-align:center;">#</th>
+                                <th style="padding:8px 10px;text-align:left;">Date / Scope</th>
+                                <th style="padding:8px 10px;text-align:center;">Breakfast</th>
+                                <th style="padding:8px 10px;text-align:center;">Lunch</th>
+                                <th style="padding:8px 10px;text-align:center;">Dinner</th>
+                                <th style="padding:8px 10px;text-align:right;">Day Total</th>
+                                <th style="padding:8px 10px;text-align:left;">Remarks</th>
+                            </tr>
+                        </thead>
+                        <tbody>{rows_html}</tbody>
+                    </table>
+                    {note_banner}
+                    <div style="margin-top:12px;font-size:11px;color:#64748b;">
+                        ℹ️ Per Diem is a fixed daily meal entitlement (Breakfast ₹100 + Lunch ₹200 + Dinner ₹200 = ₹500/day max) — no individual food bill required unless over limit.
+                    </div>
+                </div>
+            """
+
+            attachments.append({
+                "source": "per_diem",
+                "proof_type": "per_diem",
+                "proof_label": "🍽️ Daily Food Per Diem",
+                "row_idx": None,
+                "merchant": f"Daily Food Per Diem ({pd_days} Days)",
+                "vendor": getattr(doc, "employee_name", "") or "",
+                "category": "Food Per Diem",
+                "expense_head": "FOOD EXPENSES",
+                "custom_ledger_name": "",
+                "description": pd_note or f"Daily Food Per Diem for {pd_days} day(s)",
+                "amount": round(pd_amt, 2),
+                "date": str(getattr(doc, "posting_date", "") or ""),
+                "bill_no": f"PER-DIEM-{pd_days}D",
+                "file_url": "",
+                "file_name": f"Per_Diem_{pd_days}_Days.html",
+                "extension": ".html",
+                "is_image": False,
+                "is_pdf": False,
+                "is_virtual_card": True,
+                "per_diem_html": pd_html,
+                "doctype": doctype,
+                "docname": docname,
+                "claim_name": docname,
+            })
+
     return attachments
 
 
@@ -770,6 +878,196 @@ def download_multiple_claims_receipts_zip(claim_names=None, label="Employee_Rece
 
     frappe.response["filename"] = download_filename
     frappe.response["filecontent"] = zip_buffer.getvalue()
+    frappe.response["type"] = "download"
+
+@frappe.whitelist()
+def download_batch_merged_proofs_pdf(batch_name: Optional[str] = None, claim_names=None, label: Optional[str] = None):
+    """
+    Generates ONE single merged PDF containing all Employee Proof Details arranged strictly
+    in S.No. order, with each employee's name, voucher #, remarks, Travel/Food split,
+    Per Diem summary (if claimed), and all attached bill/receipt images & PDFs.
+    """
+    from pypdf import PdfReader, PdfWriter
+    from PIL import Image
+    import weasyprint
+
+    ordered_entries = []  # List of dicts: {sno, voucher_no, employee_name, employee_id, amount, remarks}
+    title_label = label or "Employee_Proofs"
+    subtitle_line = ""
+
+    if batch_name and frappe.db.exists("Weekly Accounts Audit Batch", batch_name):
+        batch = frappe.get_doc("Weekly Accounts Audit Batch", batch_name)
+        title_label = batch.name
+        week_lbl = getattr(batch, "week_number", "") or ""
+        subtitle_line = f"{batch.company or ''}  |  {week_lbl}  |  Batch Date: {batch.batch_date or ''}"
+        active_items = [
+            it for it in (batch.items or [])
+            if it.voucher_no and it.status not in ("Disputed / Returned", "Returned to Employee", "Returned to Receptionist")
+        ]
+        for sno, it in enumerate(active_items, start=1):
+            ordered_entries.append({
+                "sno": sno,
+                "voucher_no": it.voucher_no,
+                "employee_name": it.employee_name or "",
+                "employee_id": it.employee_id or "",
+                "amount": float(it.sanctioned_amount or it.claimed_amount or 0.0),
+            })
+    else:
+        clean_claims = _parse_claim_names_list(claim_names)
+        if not clean_claims:
+            frappe.throw(_("Either a Weekly Accounts Audit Batch or list of claims is required."))
+        for sno, c_name in enumerate(clean_claims, start=1):
+            emp_name, emp_id, sanc = frappe.db.get_value(
+                "Employee Reimbursement Claim", c_name, ["employee_name", "employee", "sanctioned_amount"]
+            ) or ("", "", 0.0)
+            ordered_entries.append({
+                "sno": sno,
+                "voucher_no": str(c_name),
+                "employee_name": emp_name or "",
+                "employee_id": emp_id or "",
+                "amount": float(sanc or 0.0),
+            })
+
+    if not ordered_entries:
+        frappe.throw(_("No active employee claims found to compile proofs."))
+
+    from ap_automation.services.weekly_accounts_batch_service import _compute_voucher_expense_split
+
+    def _html_to_pdf_bytes(html_str: str) -> bytes:
+        return weasyprint.HTML(string=html_str).write_pdf()
+
+    writer = PdfWriter()
+
+    # 1. Build Cover / Index Table in S.No. Order
+    index_rows_html = ""
+    enriched_entries = []
+    for ent in ordered_entries:
+        c_doc = frappe.get_doc("Employee Reimbursement Claim", ent["voucher_no"])
+        split = _compute_voucher_expense_split(c_doc)
+        rem = (getattr(c_doc, "claim_remarks", None) or getattr(c_doc, "purpose_of_visit", None) or "").strip()
+        ent["claim_doc"] = c_doc
+        ent["split"] = split
+        ent["remarks"] = rem
+        enriched_entries.append(ent)
+
+        index_rows_html += (
+            f"<tr>"
+            f"<td style='text-align:center;font-weight:700;'>{ent['sno']}</td>"
+            f"<td><b>{frappe.utils.escape_html(ent['employee_name'])}</b><br><span style='color:#64748b;font-size:9pt;'>{frappe.utils.escape_html(ent['employee_id'])}</span></td>"
+            f"<td style='font-size:9pt;'>{frappe.utils.escape_html(ent['voucher_no'])}</td>"
+            f"<td style='font-size:9pt;'>{frappe.utils.escape_html(rem or '—')}</td>"
+            f"<td style='text-align:right;'>₹ {split['travel_total']:,.2f}</td>"
+            f"<td style='text-align:right;'>₹ {split['food_total']:,.2f}</td>"
+            f"<td style='text-align:right;font-weight:700;'>₹ {ent['amount']:,.2f}</td>"
+            f"</tr>"
+        )
+
+    cover_html = f"""<!DOCTYPE html>
+    <html><head><meta charset="utf-8"><style>
+        @page {{ size: A4 landscape; margin: 14mm; }}
+        body {{ font-family: Arial, Helvetica, sans-serif; color: #0f172a; font-size: 10pt; }}
+        h1 {{ font-size: 16pt; margin: 0 0 4px 0; color: #0f172a; }}
+        .sub {{ font-size: 10pt; color: #475569; margin-bottom: 14px; }}
+        table {{ width: 100%; border-collapse: collapse; }}
+        th {{ background: #e2efda; color: #0f172a; padding: 7px 8px; border: 1px solid #94a3b8; font-size: 9.5pt; }}
+        td {{ padding: 6px 8px; border: 1px solid #cbd5e1; vertical-align: top; }}
+    </style></head><body>
+        <h1>Employee Reimbursement Proofs Bundle — {frappe.utils.escape_html(title_label)}</h1>
+        <div class="sub">{frappe.utils.escape_html(subtitle_line or 'Compiled in S.No. Order')}</div>
+        <table>
+            <thead>
+                <tr>
+                    <th style="width:6%;">S.No.</th>
+                    <th style="width:18%;">Employee</th>
+                    <th style="width:18%;">Voucher #</th>
+                    <th style="width:25%;">Claim Remarks</th>
+                    <th style="width:11%;">Travel (₹)</th>
+                    <th style="width:11%;">Food (₹)</th>
+                    <th style="width:11%;">Total (₹)</th>
+                </tr>
+            </thead>
+            <tbody>{index_rows_html}</tbody>
+        </table>
+    </body></html>"""
+
+    cover_reader = PdfReader(io.BytesIO(_html_to_pdf_bytes(cover_html)))
+    for pg in cover_reader.pages:
+        writer.add_page(pg)
+
+    # 2. Append Each Employee's Banner + Per Diem (if any) + All Physical Receipts in Strict S.No. Order
+    for ent in enriched_entries:
+        c_doc = ent["claim_doc"]
+        split = ent["split"]
+        atts = get_all_claim_attachments("Employee Reimbursement Claim", ent["voucher_no"])
+
+        pd_section_html = ""
+        for a in atts:
+            if a.get("is_virtual_card") and a.get("per_diem_html"):
+                pd_section_html += f"<div style='margin-top:16px;'>{a['per_diem_html']}</div>"
+
+        banner_html = f"""<!DOCTYPE html>
+        <html><head><meta charset="utf-8"><style>
+            @page {{ size: A4 portrait; margin: 16mm; }}
+            body {{ font-family: Arial, Helvetica, sans-serif; color: #0f172a; font-size: 10pt; }}
+            .card {{ border: 2px solid #0f172a; border-radius: 8px; padding: 16px; background: #f8fafc; }}
+            .sno {{ display: inline-block; background: #0f172a; color: #ffffff; font-weight: 700; padding: 4px 12px; border-radius: 4px; font-size: 12pt; }}
+            .meta {{ margin-top: 10px; line-height: 1.6; }}
+            .pills {{ margin-top: 10px; }}
+            .pill {{ display: inline-block; padding: 4px 10px; border-radius: 12px; font-size: 9.5pt; font-weight: 700; margin-right: 6px; background: #e2e8f0; }}
+        </style></head><body>
+            <div class="card">
+                <span class="sno">S.No. {ent['sno']}</span>
+                <h2 style="margin: 10px 0 4px 0;">{frappe.utils.escape_html(ent['employee_name'])} ({frappe.utils.escape_html(ent['employee_id'])})</h2>
+                <div class="meta">
+                    <b>Voucher #:</b> {frappe.utils.escape_html(ent['voucher_no'])}<br>
+                    <b>Claim Remarks:</b> {frappe.utils.escape_html(ent['remarks'] or '—')}<br>
+                    <b>Sanctioned Total:</b> ₹ {ent['amount']:,.2f}
+                </div>
+                <div class="pills">
+                    <span class="pill" style="background:#e0f2fe;color:#0369a1;">Travel: ₹ {split['travel_total']:,.2f}</span>
+                    <span class="pill" style="background:#fef3c7;color:#b45309;">Food: ₹ {split['food_total']:,.2f}</span>
+                    <span class="pill" style="background:#ede9fe;color:#6d28d9;">Hotel/Other: ₹ {(split['hotel_total'] + split['other_total']):,.2f}</span>
+                </div>
+            </div>
+            {pd_section_html}
+        </body></html>"""
+
+        b_reader = PdfReader(io.BytesIO(_html_to_pdf_bytes(banner_html)))
+        for pg in b_reader.pages:
+            writer.add_page(pg)
+
+        for a in atts:
+            raw_url = a.get("file_url")
+            if not raw_url or a.get("is_virtual_card"):
+                continue
+            norm_path = _resolve_physical_file_path(raw_url)
+            if not norm_path:
+                continue
+            ext = os.path.splitext(norm_path)[1].lower()
+            try:
+                if ext == ".pdf":
+                    p_reader = PdfReader(norm_path)
+                    for pg in p_reader.pages:
+                        writer.add_page(pg)
+                elif ext in (".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif"):
+                    with Image.open(norm_path) as im:
+                        rgb_im = im.convert("RGB")
+                        img_pdf_buf = io.BytesIO()
+                        rgb_im.save(img_pdf_buf, format="PDF", resolution=120.0)
+                        img_pdf_buf.seek(0)
+                        im_reader = PdfReader(img_pdf_buf)
+                        for pg in im_reader.pages:
+                            writer.add_page(pg)
+            except Exception as e:
+                frappe.log_error(f"Merged PDF skipped corrupt file {norm_path}: {e}")
+
+    out_buf = io.BytesIO()
+    writer.write(out_buf)
+    out_buf.seek(0)
+
+    clean_name = _short_zip_token(title_label, "Proofs", 35)
+    frappe.response["filename"] = f"{clean_name}_All_Proofs.pdf"
+    frappe.response["filecontent"] = out_buf.getvalue()
     frappe.response["type"] = "download"
 
 
