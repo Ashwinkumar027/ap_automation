@@ -17,6 +17,102 @@ from frappe import _
 from frappe.utils import flt, formatdate, getdate, nowdate
 
 
+
+_BANK_NAME_KEYWORDS = (
+    "hdfc", "icici", "sbi", "state bank", "axis", "idfc", "kotak", "canara",
+    "iob", "indian overseas", "indian bank", "pnb", "punjab national", "bob",
+    "bank of baroda", "bank of india", "yes bank", "indusind", "federal",
+    "union bank", "karur", "kvb", "cub", "city union", "rbl", "bandhan",
+    "south indian", "central bank", "uco", "idbi", "equitas", "au small",
+)
+
+
+def _is_generic_bank_name(val: Optional[str]) -> bool:
+    s = str(val or "").strip().lower()
+    if not s:
+        return True
+    if s in ("hdfc", "icici", "sbi", "axis", "idfc", "kotak", "pnb", "bob", "iob", "cub", "kvb", "rbl", "idbi"):
+        return True
+    return any(k in s for k in _BANK_NAME_KEYWORDS) and len(s) <= 35
+
+
+def _resolve_vendor_beneficiary_name(
+    bank_beneficiary_name: Optional[str] = None,
+    vendor_name: Optional[str] = None,
+    vendor_id: Optional[str] = None,
+    fallback: str = "VENDOR",
+) -> str:
+    """Returns Vendor Legal Name (never a bank name like HDFC / ICICI) for IDFC Column A."""
+    v_legal = str(vendor_name or "").strip()
+    if not v_legal and vendor_id:
+        v_legal = str(frappe.db.get_value("Supplier", vendor_id, "supplier_name") or vendor_id).strip()
+    if v_legal and not _is_generic_bank_name(v_legal):
+        return v_legal
+    b_ben = str(bank_beneficiary_name or "").strip()
+    if b_ben and not _is_generic_bank_name(b_ben):
+        return b_ben
+    return v_legal or str(vendor_id or fallback).strip()
+
+
+def _resolve_spoc_creator_email(doc=None, supplier_id: Optional[str] = None) -> str:
+    """Resolves the SPOC / Creator email for vendor payments in IDFC Column I, falling back to Supplier email."""
+    candidates = []
+    if doc:
+        for fld in ("spoc_email", "spoc_user", "owner"):
+            val = doc.get(fld) if isinstance(doc, dict) else getattr(doc, fld, None)
+            if val:
+                candidates.append(str(val).strip())
+
+    for cand in candidates:
+        if not cand or cand.lower() in ("administrator", "guest"):
+            continue
+        if "@" in cand:
+            return cand
+        u_email = frappe.db.get_value("User", cand, "email")
+        if u_email and "@" in str(u_email):
+            return str(u_email).strip()
+
+    if supplier_id:
+        sup_email = frappe.db.get_value("Supplier", supplier_id, "email_id") or ""
+        if sup_email and "@" in str(sup_email):
+            return str(sup_email).strip()
+    return ""
+
+
+def _resolve_employee_beneficiary_email(emp_id: Optional[str], doc=None) -> str:
+    """Full fallback chain for employee Beneficiary Email ID so Column I is never blank."""
+    if doc:
+        direct = (doc.get("employee_email") if isinstance(doc, dict) else getattr(doc, "employee_email", None)) or ""
+        if direct and "@" in str(direct):
+            return str(direct).strip()
+
+    if emp_id:
+        emp_info = frappe.db.get_value(
+            "Employee",
+            emp_id,
+            ["prefered_email", "company_email", "personal_email", "user_id"],
+            as_dict=True,
+        ) or {}
+        for k in ("prefered_email", "company_email", "personal_email"):
+            v = str(emp_info.get(k) or "").strip()
+            if v and "@" in v:
+                return v
+        uid = str(emp_info.get("user_id") or "").strip()
+        if uid and uid.lower() not in ("administrator", "guest"):
+            if "@" in uid:
+                return uid
+            u_em = frappe.db.get_value("User", uid, "email") or ""
+            if u_em and "@" in str(u_em):
+                return str(u_em).strip()
+
+    if doc:
+        is_proxy = int((doc.get("is_proxy_claim") if isinstance(doc, dict) else getattr(doc, "is_proxy_claim", 0)) or 0)
+        owner = str((doc.get("owner") if isinstance(doc, dict) else getattr(doc, "owner", "")) or "").strip()
+        if not is_proxy and owner and "@" in owner and owner.lower() not in ("administrator", "guest"):
+            return owner
+    return ""
+
+
 def get_company_debit_account(company: Optional[str] = None, raise_if_missing: bool = True) -> str:
     """
     Dynamically retrieves the company's IDFC debit account number from database masters
@@ -322,12 +418,7 @@ def download_idfc_bank_batch_excel(batch_name: str):
             or emp_info.get("ifsc_code")
             or ""
         )
-        email = (
-            claim.get("employee_email")
-            or emp_info.get("company_email")
-            or emp_info.get("personal_email")
-            or ""
-        )
+        email = _resolve_employee_beneficiary_email(emp_id, claim)
 
         sanctioned_amt = flt(claim.get("net_payable_amount") or claim.get("sanctioned_amount") or claim.get("total_amount") or claim.get("total_claim_amount") or it.get("claimed_amount") or 0.0)
 
@@ -347,6 +438,8 @@ def download_idfc_bank_batch_excel(batch_name: str):
         else:
             emp_groups[emp_id]["amount"] += sanctioned_amt
             emp_groups[emp_id]["vouchers"].append(claim_name)
+            if not emp_groups[emp_id].get("beneficiary_email") and email:
+                emp_groups[emp_id]["beneficiary_email"] = email
 
     payment_rows = list(emp_groups.values())
     if not payment_rows:
@@ -513,10 +606,11 @@ def download_idfc_admin_weekly_excel(voucher_name: str):
         if getattr(row, "line_status", "Pending") == "Disputed / Discrepancy":
             continue
 
-        b_name = (
-            getattr(row, "bank_beneficiary_name", None)
-            or getattr(row, "vendor_name", None)
-            or getattr(row, "vendor", f"Vendor {idx}")
+        b_name = _resolve_vendor_beneficiary_name(
+            getattr(row, "bank_beneficiary_name", None),
+            getattr(row, "vendor_name", None),
+            getattr(row, "vendor", None),
+            fallback=f"Vendor {idx}",
         )
         b_ac = getattr(row, "bank_account_number", "") or ""
         b_ifsc = getattr(row, "bank_ifsc_code", "") or ""
@@ -544,10 +638,7 @@ def download_idfc_admin_weekly_excel(voucher_name: str):
         else:
             tx_type = "NEFT"
 
-        # Fetch Supplier email if available
-        supplier_email = ""
-        if getattr(row, "vendor", None):
-            supplier_email = frappe.db.get_value("Supplier", row.vendor, "email_id") or ""
+        supplier_email = _resolve_spoc_creator_email(doc, getattr(row, "vendor", None))
 
         inv_ref = getattr(row, "invoice_number", "") or f"L{idx}"
         remarks = f"ADMIN {doc.name} {inv_ref}".strip()[:30]
@@ -735,7 +826,7 @@ def download_idfc_vendor_invoice_excel(voucher_name: str):
             if amt <= 0:
                 continue
 
-            b_name = row.bank_beneficiary_name or row.vendor_name or row.vendor or "VENDOR"
+            b_name = _resolve_vendor_beneficiary_name(row.bank_beneficiary_name, row.vendor_name, row.vendor)
             b_ac = (row.bank_account_number or "").strip()
             b_ifsc = (row.bank_ifsc_code or "").strip().upper()
             if not b_ac or not b_ifsc:
@@ -753,9 +844,7 @@ def download_idfc_vendor_invoice_excel(voucher_name: str):
             else:
                 tx_type = "NEFT"
 
-            supplier_email = ""
-            if getattr(row, "vendor", None):
-                supplier_email = frappe.db.get_value("Supplier", row.vendor, "email_id") or ""
+            supplier_email = _resolve_spoc_creator_email(doc, getattr(row, "vendor", None))
 
             inv_ref = getattr(row, "invoice_number", "") or f"L{idx}"
             remarks = f"VINV {doc.name} {inv_ref}".strip()[:30]
@@ -773,7 +862,7 @@ def download_idfc_vendor_invoice_excel(voucher_name: str):
                 "remarks": remarks,
             })
     else:
-        b_name = doc.get("vendor_name") or doc.get("vendor") or "VENDOR"
+        b_name = _resolve_vendor_beneficiary_name(doc.get("bank_beneficiary_name"), doc.get("vendor_name"), doc.get("vendor"))
         b_ac = doc.get("bank_account_number") or ""
         b_ifsc = doc.get("bank_ifsc_code") or ""
         if not str(b_ac).strip() or not str(b_ifsc).strip():
