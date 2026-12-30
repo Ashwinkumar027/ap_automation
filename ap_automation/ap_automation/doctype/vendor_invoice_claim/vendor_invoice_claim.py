@@ -879,6 +879,41 @@ class VendorInvoiceClaim(APDocument):
             self.net_payable_amount = round(tot_net, 2)
             self.total_amount = self.net_payable_amount
 
+            # Hard Anti-Overbilling & Cash Cap Guard for PO-linked claims (prevents paying > 100% of PO)
+            po_group_totals = {}
+            for r in self.items:
+                if getattr(r, "line_status", "Pending") == "Disputed / Discrepancy":
+                    continue
+                if getattr(r, "po_type", "") == "With PO" and getattr(r, "purchase_order", None):
+                    p_name = r.purchase_order
+                    if frappe.db.exists("AP Purchase Order", p_name):
+                        g = po_group_totals.setdefault(p_name, {"gross_non_adv": 0.0, "cash_all": 0.0})
+                        if getattr(r, "bill_payment_type", "Final / Regular Bill") != "Advance / Part Payment":
+                            g["gross_non_adv"] += flt(r.total_invoice_amount or r.base_amount or 0.0)
+                        g["cash_all"] += flt(r.amount or 0.0)
+
+            for p_name, grp in po_group_totals.items():
+                summary = get_po_billing_summary(p_name, exclude_claim=self.name or "NEW")
+                po_cap = summary["po_grand_total"]
+                if po_cap > 0:
+                    proj_gross = round(summary["gross_invoiced_to_date"] + grp["gross_non_adv"], 2)
+                    proj_cash = round(summary["cash_committed_to_date"] + grp["cash_all"], 2)
+                    if proj_gross > po_cap + 1.0:
+                        log_and_throw(
+                            f"PO Over-Billing Blocked ({p_name}): Total invoiced (INR {proj_gross:,.2f}) exceeds PO Grand Total (INR {po_cap:,.2f}). "
+                            f"Already invoiced: INR {summary['gross_invoiced_to_date']:,.2f} | Remaining billable: INR {summary['remaining_po_billable']:,.2f}.",
+                            title="PO Billing Cap Exceeded",
+                            doc=self,
+                        )
+                    if proj_cash > po_cap + 1.0:
+                        log_and_throw(
+                            f"PO Over-Payment Blocked ({p_name}): Total cash payout including advances (INR {proj_cash:,.2f}) exceeds PO Grand Total (INR {po_cap:,.2f}). "
+                            f"Actual advance paid to date: INR {summary['actual_advance_paid']:,.2f} (Unadjusted: INR {summary['unadjusted_advance_balance']:,.2f}). "
+                            f"Please deduct the paid advance before releasing full balance.",
+                            title="PO Cash Cap Exceeded (Advance Already Paid)",
+                            doc=self,
+                        )
+
             # Urgency audit for multi-row intake
             if getattr(self, "is_urgent", 0) or any(getattr(r, "is_urgent", 0) for r in self.items):
                 self.is_urgent = 1
@@ -1163,22 +1198,125 @@ def fetch_po_milestones(po_name: str, exclude_claim: Optional[str] = None) -> Li
                 "remarks": f"Advance request {adv.name} ({pct}% of PO)"
             })
 
-    # 3. Fallback: Check if the PO itself has an advance_amount recorded (only if no advance claims exist yet)
-    if not results and not had_prior_advance_claims and frappe.db.exists("AP Purchase Order", po_name):
-        po = frappe.get_doc("AP Purchase Order", po_name)
-        adv_val = flt(po.advance_amount)
-        if adv_val > 0:
-            results.append({
-                "milestone_type": "Mobilization Advance" if flt(po.advance_percentage) >= 50 else "Milestone / Part Payment",
-                "payment_reference": f"PO-ADV-{po.name}",
-                "payment_date": po.date_of_issue or str(po.creation)[:10],
-                "disbursed_amount": adv_val,
-                "adjusted_amount": adv_val,
-                "advance_request": None,
-                "remarks": f"PO Mobilization Advance ({po.advance_percentage or 'Direct'})"
-            })
-
+    # NOTE: Planned po.advance_amount on AP Purchase Order is NEVER invented as a paid advance.
+    # Only actual submitted/approved/paid advances (Priority 1 & 2) are returned.
     return results
+
+
+@frappe.whitelist()
+def get_po_billing_summary(po_name: str, exclude_claim: Optional[str] = None) -> Dict[str, Any]:
+    """
+    Returns exact live accounting ledger for an AP Purchase Order:
+      - PO Grand Total, Net Taxable, Total GST, Planned Advance %
+      - Actual Advance Paid to Date (real advance claims + legacy Vendor PO Requests)
+      - Unadjusted Advance Balance remaining to recover
+      - Gross Invoiced to Date (non-advance bills) & Remaining PO Billable
+      - Cash Committed to Date (all advances + net bills) & Remaining Cash Cap
+      - Recommended Settlement Mode ('Full Payment' vs 'Balance After Paid Advance')
+    """
+    if not po_name or not frappe.db.exists("AP Purchase Order", po_name):
+        frappe.throw(_(f"Purchase Order '{po_name}' not found."))
+
+    po = frappe.get_doc("AP Purchase Order", po_name)
+    excl = exclude_claim or "NEW"
+
+    po_family = [po.name]
+    if getattr(po, "original_po", None) and po.original_po not in po_family:
+        po_family.append(po.original_po)
+    if getattr(po, "previous_po_version", None) and po.previous_po_version not in po_family:
+        po_family.append(po.previous_po_version)
+    base_prefix = re.sub(r"-R\d+$", "", po.name)
+    if base_prefix not in po_family:
+        po_family.append(base_prefix)
+
+    po_grand_total = round(flt(po.grand_total) or flt(po.net_taxable_value) or 0.0, 2)
+    po_net_taxable = round(flt(po.net_taxable_value) or po_grand_total, 2)
+    po_total_gst = round(flt(po.total_gst_amount) or max(po_grand_total - po_net_taxable, 0.0), 2)
+
+    milestones = fetch_po_milestones(po.name, exclude_claim=excl)
+    unadjusted_advance = round(sum(flt(m.get("adjusted_amount", 0.0)) for m in milestones), 2)
+
+    # Query actual advances & billed invoices across PO family (excluding Draft/Cancelled/Rejected/Disputed & excl)
+    adv_paid_sql = frappe.db.sql(
+        """
+        SELECT COALESCE(SUM(COALESCE(vii.total_invoice_amount, vii.base_amount, vii.amount, 0)), 0) AS adv_gross,
+               COALESCE(SUM(COALESCE(vii.amount, vii.total_invoice_amount, 0)), 0) AS adv_cash
+        FROM `tabVendor Invoice Item` vii
+        JOIN `tabVendor Invoice Claim` vic ON vic.name = vii.parent
+        WHERE vii.purchase_order IN %s
+          AND vii.bill_payment_type = 'Advance / Part Payment'
+          AND vic.name != %s
+          AND vic.docstatus != 2
+          AND vic.status NOT IN ('Draft', 'Cancelled', 'Rejected', 'Disputed')
+          AND COALESCE(vii.line_status, 'Pending') != 'Disputed / Discrepancy'
+        """,
+        (tuple(po_family), excl),
+        as_dict=True,
+    )
+    actual_adv_paid = flt(adv_paid_sql[0].get("adv_gross") if adv_paid_sql else 0.0)
+    adv_cash_committed = flt(adv_paid_sql[0].get("adv_cash") if adv_paid_sql else 0.0)
+
+    # Include legacy Vendor PO Request disbursed/approved advances if no Vendor Invoice advance claims exist
+    if actual_adv_paid <= 0 and frappe.db.exists("DocType", "Vendor PO Request"):
+        legacy_adv = frappe.db.sql(
+            """
+            SELECT COALESCE(SUM(COALESCE(requested_advance_amount, 0)), 0) AS leg_amt
+            FROM `tabVendor PO Request`
+            WHERE purchase_order IN %s AND status IN ('Approved', 'Disbursed')
+            """,
+            (tuple(po_family),),
+            as_dict=True,
+        )
+        leg_val = flt(legacy_adv[0].get("leg_amt") if legacy_adv else 0.0)
+        actual_adv_paid += leg_val
+        adv_cash_committed += leg_val
+
+    inv_sql = frappe.db.sql(
+        """
+        SELECT COALESCE(SUM(COALESCE(vii.total_invoice_amount, vii.base_amount, 0)), 0) AS gross_billed,
+               COALESCE(SUM(COALESCE(vii.amount, 0)), 0) AS net_cash_billed,
+               COALESCE(SUM(COALESCE(vii.advance_deducted, 0)), 0) AS adv_recovered
+        FROM `tabVendor Invoice Item` vii
+        JOIN `tabVendor Invoice Claim` vic ON vic.name = vii.parent
+        WHERE vii.purchase_order IN %s
+          AND COALESCE(vii.bill_payment_type, 'Final / Regular Bill') != 'Advance / Part Payment'
+          AND vic.name != %s
+          AND vic.docstatus != 2
+          AND vic.status NOT IN ('Draft', 'Cancelled', 'Rejected', 'Disputed')
+          AND COALESCE(vii.line_status, 'Pending') != 'Disputed / Discrepancy'
+        """,
+        (tuple(po_family), excl),
+        as_dict=True,
+    )
+    gross_invoiced = round(flt(inv_sql[0].get("gross_billed") if inv_sql else 0.0), 2)
+    net_cash_billed = round(flt(inv_sql[0].get("net_cash_billed") if inv_sql else 0.0), 2)
+    adv_recovered = round(flt(inv_sql[0].get("adv_recovered") if inv_sql else 0.0), 2)
+
+    cash_committed = round(adv_cash_committed + net_cash_billed, 2)
+    remaining_po_billable = round(max(po_grand_total - gross_invoiced, 0.0), 2)
+    remaining_cash_cap = round(max(po_grand_total - cash_committed, 0.0), 2)
+    recommended_mode = "Balance After Paid Advance" if unadjusted_advance > 0 else "Full Payment"
+
+    return {
+        "po_name": po.name,
+        "company": po.company_entity,
+        "vendor": po.vendor,
+        "vendor_name": po.vendor_name or po.vendor,
+        "po_grand_total": po_grand_total,
+        "po_net_taxable": po_net_taxable,
+        "po_total_gst": po_total_gst,
+        "planned_advance_pct": getattr(po, "advance_percentage", "0%") or "0%",
+        "planned_advance_amount": round(flt(getattr(po, "advance_amount", 0.0)), 2),
+        "actual_advance_paid": round(actual_adv_paid, 2),
+        "advance_already_recovered": adv_recovered,
+        "unadjusted_advance_balance": unadjusted_advance,
+        "gross_invoiced_to_date": gross_invoiced,
+        "cash_committed_to_date": cash_committed,
+        "remaining_po_billable": remaining_po_billable,
+        "remaining_cash_cap": remaining_cash_cap,
+        "recommended_mode": recommended_mode,
+        "milestones": milestones,
+    }
 
 
 
@@ -2520,11 +2658,19 @@ def export_vendor_invoices_excel(docname: str):
 
 
 @frappe.whitelist()
-def create_po_vendor_invoice_claim(po_name: str) -> dict:
+def create_po_vendor_invoice_claim(
+    po_name: str,
+    payment_mode: str = "Auto",
+    custom_bill_amount: Optional[float] = None,
+    custom_advance_deduction: Optional[float] = None,
+    override_reason: str = "",
+) -> dict:
     """
-    1-Click PO to Vendor Invoice Claim generator.
-    Creates and saves a draft Vendor Invoice Claim pre-populated with PO commercial details,
-    vendor information, bank account, line items, and auto-picks prior unadjusted advances.
+    Production-Grade PO to Vendor Invoice Claim generator supporting 3 explicit settlement modes:
+      1. 'Full Payment' — Full PO / remaining billable amount with ₹0 advance deduction (default when no advance was paid).
+      2. 'Balance After Paid Advance' — Full / remaining billable amount minus ONLY actual paid unadjusted advances.
+      3. 'Custom / Milestone' — User-specified bill amount & optional advance recovery (capped at PO limits).
+    Enforces strict Anti-Overbilling & Cash Cap validation so total payout never exceeds PO Grand Total.
     """
     if not po_name or not frappe.db.exists("AP Purchase Order", po_name):
         frappe.throw(_(f"Purchase Order '{po_name}' not found."))
@@ -2533,7 +2679,6 @@ def create_po_vendor_invoice_claim(po_name: str) -> dict:
     if po.status != "Active PO":
         frappe.throw(_(f"Purchase Order must be 'Active PO' to create invoice. Current status: '{po.status}'."))
 
-    # Check for existing open Draft claim to prevent duplicate drafts
     existing_draft = frappe.db.get_value(
         "Vendor Invoice Claim",
         {"purchase_order": po.name, "docstatus": 0, "status": "Draft"},
@@ -2546,33 +2691,68 @@ def create_po_vendor_invoice_claim(po_name: str) -> dict:
             "message": f"An existing Draft Vendor Invoice Claim '{existing_draft}' is already in progress for PO #{po.name}."
         }
 
-    # Check if PO is already fully billed by non-advance claims
-    po_family = [po.name]
-    if getattr(po, "original_po", None) and po.original_po not in po_family:
-        po_family.append(po.original_po)
-    base_prefix = re.sub(r"-R\d+$", "", po.name)
-    if base_prefix not in po_family:
-        po_family.append(base_prefix)
+    summary = get_po_billing_summary(po.name)
+    po_total = summary["po_grand_total"]
+    remaining_billable = summary["remaining_po_billable"]
+    remaining_cash_cap = summary["remaining_cash_cap"]
+    unadjusted_adv = summary["unadjusted_advance_balance"]
+    prior_advances = summary["milestones"]
 
-    billed_res = frappe.db.sql(
-        """
-        SELECT COALESCE(SUM(COALESCE(vii.amount, vii.total_invoice_amount, 0)), 0) AS total_billed
-        FROM `tabVendor Invoice Item` vii
-        JOIN `tabVendor Invoice Claim` vic ON vic.name = vii.parent
-        WHERE vii.purchase_order IN %s
-          AND vii.bill_payment_type != 'Advance / Part Payment'
-          AND vic.docstatus != 2
-          AND vic.status NOT IN ('Cancelled', 'Rejected', 'Disputed')
-        """,
-        (tuple(po_family),),
-        as_dict=True
-    )
-    total_billed = flt(billed_res[0].get("total_billed") if billed_res else 0.0)
-    po_total = flt(po.grand_total) or flt(po.net_taxable_value) or 0.0
-    if po_total > 0 and total_billed >= po_total:
+    if po_total > 0 and remaining_billable <= 0.01:
         frappe.throw(
-            _(f"Purchase Order #{po.name} is already fully invoiced (Total Billed: INR {total_billed:,.2f} / PO Total: INR {po_total:,.2f}). Cannot generate new invoices.")
+            _(f"Purchase Order #{po.name} is already fully invoiced (Total Billed: INR {summary['gross_invoiced_to_date']:,.2f} / PO Total: INR {po_total:,.2f}).")
         )
+
+    mode = (payment_mode or "Auto").strip()
+    if mode == "Auto":
+        mode = summary["recommended_mode"]
+
+    if mode not in ("Full Payment", "Balance After Paid Advance", "Custom / Milestone"):
+        frappe.throw(_(f"Invalid PO payment mode '{mode}'."))
+
+    if mode == "Balance After Paid Advance" and unadjusted_adv <= 0:
+        # Gracefully treat as Full Payment if no advance was actually paid
+        mode = "Full Payment"
+
+    if mode == "Full Payment":
+        target_bill_total = remaining_billable if remaining_billable > 0 else po_total
+        target_adv_deduct = 0.0
+        if unadjusted_adv > 0:
+            if not override_reason or len(override_reason.strip()) < 5:
+                frappe.throw(
+                    _(f"An unadjusted advance of INR {unadjusted_adv:,.2f} was already paid on PO #{po.name}. "
+                      f"Please provide a justification (minimum 5 characters) or select 'Balance After Paid Advance'.")
+                )
+            if target_bill_total > remaining_cash_cap + 1.0:
+                frappe.throw(
+                    _(f"Cannot pay full INR {target_bill_total:,.2f} without deducting advance because INR {summary['actual_advance_paid']:,.2f} "
+                      f"has already been paid on PO #{po.name}. Maximum remaining cash payable is INR {remaining_cash_cap:,.2f}.")
+                )
+    elif mode == "Balance After Paid Advance":
+        target_bill_total = remaining_billable if remaining_billable > 0 else po_total
+        target_adv_deduct = min(unadjusted_adv, target_bill_total)
+    else:  # Custom / Milestone
+        target_bill_total = round(flt(custom_bill_amount), 2)
+        if target_bill_total <= 0:
+            frappe.throw(_("Custom / Milestone Bill Amount must be greater than zero."))
+        if po_total > 0 and target_bill_total > remaining_billable + 1.0:
+            frappe.throw(
+                _(f"Custom Bill Amount (INR {target_bill_total:,.2f}) exceeds remaining PO billable balance (INR {remaining_billable:,.2f}).")
+            )
+        target_adv_deduct = round(flt(custom_advance_deduction or 0.0), 2)
+        if target_adv_deduct < 0:
+            frappe.throw(_("Advance Deduction cannot be negative."))
+        if target_adv_deduct > unadjusted_adv + 0.01:
+            frappe.throw(
+                _(f"Advance Deduction (INR {target_adv_deduct:,.2f}) cannot exceed actual unadjusted paid advance (INR {unadjusted_adv:,.2f}).")
+            )
+        if target_adv_deduct > target_bill_total:
+            frappe.throw(_("Advance Deduction cannot exceed the Custom Bill Amount."))
+        proj_net = round(target_bill_total - target_adv_deduct, 2)
+        if po_total > 0 and proj_net > remaining_cash_cap + 1.0:
+            frappe.throw(
+                _(f"Net Cash Payable (INR {proj_net:,.2f}) exceeds remaining PO cash cap (INR {remaining_cash_cap:,.2f}) after prior paid advances.")
+            )
 
     bank_data = get_vendor_bank_info(po.vendor) if po.vendor else {}
     ba = bank_data.get("bank_account", {})
@@ -2593,30 +2773,40 @@ def create_po_vendor_invoice_claim(po_name: str) -> dict:
     claim.bank_ifsc_code = ba.get("bank_ifsc_code", "")
     claim.bank_proof_attachment = ba.get("bank_proof_attachment", "")
 
-    # Auto-fetch prior milestone advances
-    prior_advances = fetch_po_milestones(po.name)
-    unadjusted_adv = 0.0
+    # Populate ONLY the exact chosen advance recovery rows into milestone_payments
+    rem_milestone_alloc = round(target_adv_deduct, 2)
     for m in prior_advances:
-        adj = flt(m.get("adjusted_amount", 0.0))
-        unadjusted_adv += adj
+        if rem_milestone_alloc <= 0.001:
+            break
+        avail = flt(m.get("adjusted_amount", 0.0))
+        alloc = round(min(avail, rem_milestone_alloc), 2)
+        if alloc <= 0:
+            continue
+        rem_milestone_alloc = round(rem_milestone_alloc - alloc, 2)
         claim.append("milestone_payments", {
             "milestone_type": m.get("milestone_type", "PO Advance Payment"),
             "payment_reference": m.get("payment_reference", ""),
             "payment_date": m.get("payment_date", ""),
             "disbursed_amount": flt(m.get("disbursed_amount", 0.0)),
-            "adjusted_amount": adj,
+            "adjusted_amount": alloc,
             "remarks": m.get("remarks", f"Advance payment for PO #{po.name}")
         })
 
-    # Copy line items from PO
-    rem_adv = unadjusted_adv
-    tax_type = normalized_tax_type
-    is_inter_state = (tax_type == "Inter-State (IGST)")
+    is_inter_state = (normalized_tax_type == "Inter-State (IGST)")
+    vendor_legal_ben = po.vendor_name or (bank_data.get("vendor_name") if bank_data else "") or po.vendor
 
-    if po.items and len(po.items) > 0:
+    is_full_po_copy = (
+        mode in ("Full Payment", "Balance After Paid Advance")
+        and summary["gross_invoiced_to_date"] <= 0.01
+        and po.items
+        and len(po.items) > 0
+    )
+
+    if is_full_po_copy:
+        rem_adv = round(target_adv_deduct, 2)
         for po_item in po.items:
             base = flt(po_item.taxable_amount or (flt(po_item.qty) * flt(po_item.rate)))
-            gst_rate_str = po_item.gst_rate or "18%"
+            gst_rate_str = po_item.gst_rate or "0%"
             gst_pct = flt(str(gst_rate_str).replace("%", "").strip() or 0.0)
             gst = flt(po_item.gst_amount) or round(base * (gst_pct / 100.0), 2)
             tot_bill = flt(po_item.total_amount) or round(base + gst, 2)
@@ -2630,8 +2820,8 @@ def create_po_vendor_invoice_claim(po_name: str) -> dict:
                 cgst_amt = round(gst / 2.0, 2)
                 sgst_amt = round(gst - cgst_amt, 2)
 
-            row_adj = min(rem_adv, tot_bill)
-            rem_adv = max(round(rem_adv - row_adj, 2), 0.0)
+            row_adj = round(min(rem_adv, tot_bill), 2)
+            rem_adv = round(max(rem_adv - row_adj, 0.0), 2)
             row_net = round(max(tot_bill - row_adj, 0.0), 2)
 
             claim.append("items", {
@@ -2645,7 +2835,7 @@ def create_po_vendor_invoice_claim(po_name: str) -> dict:
                 "service_type": claim.service_type,
                 "remarks": f"{po_item.item_name or ''}: {po_item.description or ''}".strip(": "),
                 "base_amount": base,
-                "tax_type": tax_type,
+                "tax_type": normalized_tax_type,
                 "gst_rate": gst_rate_str,
                 "cgst_amount": cgst_amt,
                 "sgst_amount": sgst_amt,
@@ -2654,37 +2844,90 @@ def create_po_vendor_invoice_claim(po_name: str) -> dict:
                 "total_invoice_amount": tot_bill,
                 "advance_deducted": row_adj,
                 "amount": row_net,
-                "bank_beneficiary_name": ba.get("bank_name", po.vendor_name or po.vendor),
+                "bank_beneficiary_name": vendor_legal_ben,
                 "bank_account_number": ba.get("bank_account_number", ""),
                 "bank_ifsc_code": ba.get("bank_ifsc_code", ""),
                 "penny_drop_status": ba.get("penny_drop_status", "VERIFIED"),
                 "bank_proof_attachment": ba.get("bank_proof_attachment", "")
             })
     else:
-        base = flt(po.net_taxable_value) or flt(po.base_amount) or flt(po.grand_total)
-        gst = flt(po.total_gst_amount) or 0.0
-        tot_bill = flt(po.grand_total) or (base + gst)
-        row_adj = min(unadjusted_adv, tot_bill)
-        row_net = max(tot_bill - row_adj, 0.0)
+        # Custom / Milestone OR Remaining Balance bill -> 1 clean line item preserving PO effective GST rate
+        eff_gst_pct = 0.0
+        gst_rate_str = "0%"
+        if summary["po_net_taxable"] > 0 and summary["po_total_gst"] > 0:
+            raw_pct = round((summary["po_total_gst"] / summary["po_net_taxable"]) * 100.0, 2)
+            # Snap to standard Indian GST slab if within 0.5%
+            for slab in (5, 12, 18, 28):
+                if abs(raw_pct - slab) <= 0.5:
+                    eff_gst_pct = float(slab)
+                    gst_rate_str = f"{slab}%"
+                    break
+            if eff_gst_pct == 0.0:
+                eff_gst_pct = raw_pct
+                gst_rate_str = "18%" if raw_pct >= 15 else ("12%" if raw_pct >= 10 else ("5%" if raw_pct >= 3 else "0%"))
 
-        claim.base_amount = base
-        claim.gst_amount = gst
-        claim.total_invoice_amount = tot_bill
-        claim.advance_deducted = row_adj
-        claim.net_payable_amount = row_net
-        claim.total_amount = row_net
+        base = round(target_bill_total / (1.0 + (eff_gst_pct / 100.0)), 2) if eff_gst_pct > 0 else round(target_bill_total, 2)
+        gst = round(target_bill_total - base, 2)
+        cgst_amt = 0.0 if is_inter_state else round(gst / 2.0, 2)
+        sgst_amt = 0.0 if is_inter_state else round(gst - cgst_amt, 2)
+        igst_amt = gst if is_inter_state else 0.0
+        row_net = round(max(target_bill_total - target_adv_deduct, 0.0), 2)
 
-    claim.advance_deducted = unadjusted_adv
-    claim.total_prior_payments_adjusted = unadjusted_adv
+        mode_note = f"PO {mode} Bill against {po.name}"
+        if override_reason:
+            mode_note += f" | Note: {override_reason.strip()}"
+
+        claim.append("items", {
+            "po_type": "With PO",
+            "bill_payment_type": "Final / Regular Bill",
+            "purchase_order": po.name,
+            "vendor": po.vendor,
+            "vendor_name": po.vendor_name,
+            "vendor_gstin": po.vendor_gstin,
+            "company": po.company_entity,
+            "service_type": claim.service_type,
+            "remarks": mode_note,
+            "base_amount": base,
+            "tax_type": normalized_tax_type,
+            "gst_rate": gst_rate_str,
+            "cgst_amount": cgst_amt,
+            "sgst_amount": sgst_amt,
+            "igst_amount": igst_amt,
+            "gst_amount": gst,
+            "total_invoice_amount": target_bill_total,
+            "advance_deducted": target_adv_deduct,
+            "amount": row_net,
+            "bank_beneficiary_name": vendor_legal_ben,
+            "bank_account_number": ba.get("bank_account_number", ""),
+            "bank_ifsc_code": ba.get("bank_ifsc_code", ""),
+            "penny_drop_status": ba.get("penny_drop_status", "VERIFIED"),
+            "bank_proof_attachment": ba.get("bank_proof_attachment", "")
+        })
+
+    claim.advance_deducted = round(target_adv_deduct, 2)
+    claim.total_prior_payments_adjusted = round(target_adv_deduct, 2)
     claim.status = "Draft"
     claim.flags.ignore_permissions = True
     claim.flags.ignore_mandatory = True
     claim.save()
 
+    # Audit trail comment recording PO settlement mode & actual advance snapshot
+    audit_note = (
+        f"Created from PO #{po.name} | Mode: <b>{mode}</b> | "
+        f"Actual Paid Advance on PO: ₹ {summary['actual_advance_paid']:,.2f} | "
+        f"Advance Deducted: ₹ {target_adv_deduct:,.2f} | Net Payable: ₹ {claim.net_payable_amount:,.2f}."
+    )
+    if override_reason:
+        audit_note += f" Override Justification: {frappe.utils.escape_html(override_reason.strip())}"
+    claim.add_comment("Info", audit_note)
+
     return {
         "status": "success",
         "claim_name": claim.name,
-        "message": f"Draft Vendor Invoice Claim {claim.name} created against PO #{po.name}."
+        "payment_mode": mode,
+        "net_payable_amount": claim.net_payable_amount,
+        "advance_deducted": claim.advance_deducted,
+        "message": f"Draft Vendor Invoice Claim {claim.name} created ({mode}) against PO #{po.name}."
     }
 
 

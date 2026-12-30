@@ -2230,6 +2230,10 @@ function calculate_vendor_totals(frm) {
         advance = milestone_sum;
         frm.set_value("total_prior_payments_adjusted", milestone_sum);
         frm.set_value("advance_deducted", milestone_sum);
+    } else if (frm.doc.milestone_payments && frm.doc.milestone_payments.length === 0 && flt(frm.doc.total_prior_payments_adjusted) > 0) {
+        advance = 0.0;
+        frm.set_value("total_prior_payments_adjusted", 0.0);
+        frm.set_value("advance_deducted", 0.0);
     }
 
     let retention = flt(frm.doc.retention_hold_amount);

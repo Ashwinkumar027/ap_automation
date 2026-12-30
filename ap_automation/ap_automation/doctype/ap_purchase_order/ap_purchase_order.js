@@ -587,26 +587,7 @@ function render_custom_po_actions(frm) {
     // 6. Active PO Actions: Create Vendor Invoice, Request Advance & Revise PO
     if (frm.doc.status === 'Active PO') {
         frm.add_custom_button(__('Create Vendor Invoice'), function() {
-            frappe.confirm(
-                `Create a new <strong>Vendor Invoice Claim</strong> against PO <strong>#${frm.doc.name}</strong>?<br><small style="color: #64748b;">This will copy vendor details, line items, and auto-apply prior advance deductions.</small>`,
-                function() {
-                    frappe.call({
-                        method: 'ap_automation.ap_automation.doctype.vendor_invoice_claim.vendor_invoice_claim.create_po_vendor_invoice_claim',
-                        args: { po_name: frm.doc.name },
-                        freeze: true,
-                        freeze_message: __('Generating Pre-populated Vendor Invoice Claim...'),
-                        callback: function(r) {
-                            if (r.message && r.message.claim_name) {
-                                frappe.show_alert({
-                                    message: __('Draft Invoice Claim created: ' + r.message.claim_name),
-                                    indicator: 'green'
-                                }, 5);
-                                frappe.set_route('Form', 'Vendor Invoice Claim', r.message.claim_name);
-                            }
-                        }
-                    });
-                }
-            );
+            open_po_create_invoice_dialog(frm);
         }).addClass('btn-primary').css({
             'background-color': '#1e3a8a',
             'border-color': '#1d4ed8',
@@ -1000,4 +981,145 @@ function render_po_director_guidance_banner(frm) {
         `;
         frm.fields_dict.sec_esign.$wrapper.find('.section-body').prepend(sec_warn);
     }
+}
+
+
+function open_po_create_invoice_dialog(frm) {
+    frappe.call({
+        method: 'ap_automation.ap_automation.doctype.vendor_invoice_claim.vendor_invoice_claim.get_po_billing_summary',
+        args: { po_name: frm.doc.name },
+        freeze: true,
+        freeze_message: __('Loading PO Advance & Billing Ledger...'),
+        callback: function(res) {
+            if (!res || !res.message) return;
+            const s = res.message;
+            const fmt = n => Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+            if (s.po_grand_total > 0 && s.remaining_po_billable <= 0.01) {
+                frappe.msgprint({
+                    title: __('PO Fully Invoiced'),
+                    message: __('Purchase Order <b>{0}</b> is already 100% invoiced (₹ {1} / ₹ {2}).', [s.po_name, fmt(s.gross_invoiced_to_date), fmt(s.po_grand_total)]),
+                    indicator: 'orange'
+                });
+                return;
+            }
+
+            const hasPaidAdv = (s.unadjusted_advance_balance > 0.01);
+            const modeOptions = hasPaidAdv
+                ? ['Balance After Paid Advance', 'Full Payment', 'Custom / Milestone']
+                : ['Full Payment', 'Custom / Milestone'];
+
+            const summaryHtml = `
+                <div style="background:#f8fafc;border:1px solid #cbd5e1;border-radius:8px;padding:12px 14px;margin-bottom:10px;font-size:12px;">
+                    <div style="font-weight:800;color:#0f172a;margin-bottom:6px;">📊 Live Ledger for ${frappe.utils.escape_html(s.po_name)}</div>
+                    <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:6px;">
+                        <div>PO Grand Total: <b>₹ ${fmt(s.po_grand_total)}</b></div>
+                        <div>Planned PO Advance Term: <b>${frappe.utils.escape_html(s.planned_advance_pct || '0%')}</b></div>
+                        <div>Actual Advance Paid: <b style="color:${hasPaidAdv ? '#b45309' : '#15803d'};">₹ ${fmt(s.actual_advance_paid)}</b></div>
+                        <div>Unadjusted Advance: <b style="color:${hasPaidAdv ? '#b45309' : '#15803d'};">₹ ${fmt(s.unadjusted_advance_balance)}</b></div>
+                        <div>Already Invoiced: <b>₹ ${fmt(s.gross_invoiced_to_date)}</b></div>
+                        <div>Remaining Billable: <b style="color:#1d4ed8;">₹ ${fmt(s.remaining_po_billable)}</b></div>
+                    </div>
+                    ${!hasPaidAdv && s.planned_advance_amount > 0 ? `
+                        <div style="margin-top:8px;padding:6px 10px;background:#ecfdf5;border:1px solid #a7f3d0;border-radius:6px;color:#065f46;font-weight:600;">
+                            ✅ No advance was actually paid on this PO (₹ 0.00 paid). Full Payment of ₹ ${fmt(s.remaining_po_billable)} is selected by default.
+                        </div>
+                    ` : ''}
+                </div>
+            `;
+
+            const d = new frappe.ui.Dialog({
+                title: __('Create Vendor Invoice — Select Settlement Mode'),
+                fields: [
+                    { fieldname: 'summary_html', fieldtype: 'HTML', options: summaryHtml },
+                    {
+                        fieldname: 'payment_mode',
+                        fieldtype: 'Select',
+                        label: __('Payment / Billing Mode'),
+                        options: modeOptions.join('\n'),
+                        default: s.recommended_mode,
+                        reqd: 1,
+                        change: () => updatePreview()
+                    },
+                    {
+                        fieldname: 'custom_bill_amount',
+                        fieldtype: 'Currency',
+                        label: __('Custom / Milestone Bill Amount (Inc. GST) (₹)'),
+                        default: s.remaining_po_billable,
+                        depends_on: "eval:doc.payment_mode=='Custom / Milestone'",
+                        description: __('Max remaining billable: ₹ ') + fmt(s.remaining_po_billable),
+                        change: () => updatePreview()
+                    },
+                    {
+                        fieldname: 'custom_advance_deduction',
+                        fieldtype: 'Currency',
+                        label: __('Advance to Deduct from This Bill (₹)'),
+                        default: hasPaidAdv ? Math.min(s.unadjusted_advance_balance, s.remaining_po_billable) : 0,
+                        depends_on: "eval:doc.payment_mode=='Custom / Milestone'",
+                        description: __('Max unadjusted paid advance available: ₹ ') + fmt(s.unadjusted_advance_balance),
+                        change: () => updatePreview()
+                    },
+                    {
+                        fieldname: 'override_reason',
+                        fieldtype: 'Small Text',
+                        label: __('Justification for Not Deducting Paid Advance'),
+                        depends_on: `eval:doc.payment_mode=='Full Payment' && ${hasPaidAdv ? 'true' : 'false'}`,
+                        mandatory_depends_on: `eval:doc.payment_mode=='Full Payment' && ${hasPaidAdv ? 'true' : 'false'}`
+                    },
+                    { fieldname: 'live_preview_html', fieldtype: 'HTML' }
+                ],
+                primary_action_label: __('Create Draft Vendor Invoice'),
+                primary_action: function(values) {
+                    frappe.call({
+                        method: 'ap_automation.ap_automation.doctype.vendor_invoice_claim.vendor_invoice_claim.create_po_vendor_invoice_claim',
+                        args: {
+                            po_name: frm.doc.name,
+                            payment_mode: values.payment_mode,
+                            custom_bill_amount: values.payment_mode === 'Custom / Milestone' ? values.custom_bill_amount : null,
+                            custom_advance_deduction: values.payment_mode === 'Custom / Milestone' ? values.custom_advance_deduction : null,
+                            override_reason: values.override_reason || ''
+                        },
+                        freeze: true,
+                        freeze_message: __('Creating Draft Vendor Invoice Claim...'),
+                        callback: function(r) {
+                            if (r.message && r.message.claim_name) {
+                                d.hide();
+                                frappe.show_alert({
+                                    message: __('Draft Invoice Claim created: ' + r.message.claim_name + ' (' + (r.message.payment_mode || values.payment_mode) + ')'),
+                                    indicator: 'green'
+                                }, 5);
+                                frappe.set_route('Form', 'Vendor Invoice Claim', r.message.claim_name);
+                            }
+                        }
+                    });
+                }
+            });
+
+            function updatePreview() {
+                const mode = d.get_value('payment_mode');
+                let bill = s.remaining_po_billable;
+                let adv = 0;
+                if (mode === 'Balance After Paid Advance') {
+                    adv = Math.min(s.unadjusted_advance_balance, bill);
+                } else if (mode === 'Custom / Milestone') {
+                    bill = parseFloat(d.get_value('custom_bill_amount') || 0);
+                    adv = parseFloat(d.get_value('custom_advance_deduction') || 0);
+                }
+                const net = Math.max(bill - adv, 0);
+                const overCap = (bill > s.remaining_po_billable + 1) || (net > s.remaining_cash_cap + 1);
+                d.fields_dict.live_preview_html.$wrapper.html(`
+                    <div style="margin-top:8px;padding:10px 12px;border-radius:8px;background:${overCap ? '#fef2f2' : '#eff6ff'};border:1px solid ${overCap ? '#fca5a5' : '#93c5fd'};font-size:12.5px;">
+                        <div><b>Gross Bill:</b> ₹ ${fmt(bill)} &nbsp;|&nbsp; <b>Advance Deducted:</b> - ₹ ${fmt(adv)}</div>
+                        <div style="font-size:15px;font-weight:800;color:${overCap ? '#dc2626' : '#1e3a8a'};margin-top:4px;">
+                            Net Payable to Vendor: ₹ ${fmt(net)}
+                        </div>
+                        ${overCap ? `<div style="color:#dc2626;font-weight:700;margin-top:4px;">⚠️ Exceeds remaining PO cap (Max cash cap: ₹ ${fmt(s.remaining_cash_cap)}).</div>` : ''}
+                    </div>
+                `);
+            }
+
+            d.show();
+            setTimeout(updatePreview, 50);
+        }
+    });
 }
