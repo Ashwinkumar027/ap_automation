@@ -13,6 +13,7 @@
   "company",
   "invoice_number",
   "invoice_date",
+  "is_gst_split_line",
   "company_voucher_no",
   "company_voucher_date",
   "receipt_attachment",
@@ -108,6 +109,15 @@
    "fieldtype": "Date",
    "in_list_view": 1,
    "label": "Invoice Date"
+  },
+  {
+   "columns": 1,
+   "default": "0",
+   "description": "Tick if this row is a second GST slab / tax split of the same vendor invoice above.",
+   "fieldname": "is_gst_split_line",
+   "fieldtype": "Check",
+   "in_list_view": 1,
+   "label": "Same Bill (GST Split)"
   },
   {
    "fieldname": "company_voucher_no",

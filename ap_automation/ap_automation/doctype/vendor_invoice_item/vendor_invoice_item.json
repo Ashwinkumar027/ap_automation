@@ -16,6 +16,7 @@
   "cb_vendor_info",
   "invoice_number",
   "invoice_date",
+  "is_gst_split_line",
   "company_voucher_no",
   "company_voucher_date",
   "receipt_attachment",
@@ -143,6 +144,15 @@
    "in_list_view": 1,
    "label": "Invoice Date",
    "reqd": 1
+  },
+  {
+   "columns": 1,
+   "default": "0",
+   "description": "Tick if this row is a second GST slab / tax split of the same vendor invoice above.",
+   "fieldname": "is_gst_split_line",
+   "fieldtype": "Check",
+   "in_list_view": 1,
+   "label": "Same Bill (GST Split)"
   },
   {
    "fieldname": "company_voucher_no",
@@ -461,14 +471,16 @@
    "fieldtype": "Select",
    "in_list_view": 1,
    "label": "Bill Status",
-   "options": "Pending\nAccepted\nDisputed / Discrepancy"
+   "options": "Pending\nAccepted\nDisputed / Discrepancy",
+   "allow_on_submit": 1
   },
   {
    "columns": 3,
    "fieldname": "discrepancy_remarks",
    "fieldtype": "Small Text",
    "in_list_view": 1,
-   "label": "Auditor Remarks"
+   "label": "Auditor Remarks",
+   "allow_on_submit": 1
   },
   {
    "fieldname": "cb_audit",

@@ -160,8 +160,8 @@
    "fieldname": "dispute_reason",
    "fieldtype": "Small Text",
    "in_list_view": 1,
-   "label": "Dispute Reason",
-   "read_only": 1
+   "label": "Rejection / Dispute Comment",
+   "read_only": 0
   }
  ],
  "grid_page_length": 50,

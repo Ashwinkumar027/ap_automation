@@ -192,6 +192,27 @@ function calculate_row_statutory(cdt, cdn) {
 // CHILD TABLE ROW CONTROLLER (ADMIN VENDOR CLAIM ITEM)
 // --------------------------------------------------------------------------------------
 frappe.ui.form.on('Admin Vendor Claim Item', {
+    is_gst_split_line: function (frm, cdt, cdn) {
+        const row = locals[cdt][cdn];
+        if (!cint(row.is_gst_split_line)) return;
+        const rows = frm.doc.vendor_lines || [];
+        const cur_idx = rows.findIndex(r => r.name === row.name);
+        if (cur_idx <= 0) return;
+        const prev = rows[cur_idx - 1];
+        const copy_fields = [
+            'vendor_category', 'service_type', 'vendor', 'vendor_name',
+            'company', 'invoice_number', 'invoice_date', 'receipt_attachment',
+            'po_type', 'purchase_order', 'external_po_number', 'external_po_amount',
+            'external_po_date', 'po_attachment', 'bank_beneficiary_name',
+            'bank_account_number', 'bank_ifsc_code', 'penny_drop_status', 'bank_proof_attachment'
+        ];
+        copy_fields.forEach(fn => {
+            if (!row[fn] && prev[fn]) {
+                frappe.model.set_value(cdt, cdn, fn, prev[fn]);
+            }
+        });
+        frm.refresh_field('vendor_lines');
+    },
     po_type: function (frm, cdt, cdn) {
         const row = locals[cdt][cdn];
         if (row.po_type === 'Without PO') {
@@ -878,9 +899,18 @@ function open_rejection_modal(frm, return_targets) {
             {
                 fieldname: 'remarks',
                 fieldtype: 'Small Text',
-                label: __('Mandatory Forensic Remarks (Min 10 characters)'),
+                label: __('Overall Return / Rejection Remarks (Min 10 characters)'),
                 reqd: 1,
                 description: __('State exactly what the submitter needs to rectify.')
+            },
+            {
+                fieldname: 'sb_line_rej',
+                fieldtype: 'Section Break',
+                label: __('Line-Item Rejection Comments (Optional — tick specific vendor rows to flag & comment)')
+            },
+            {
+                fieldname: 'line_rejection_html',
+                fieldtype: 'HTML'
             }
         ],
         primary_action_label: __('Return Voucher'),
@@ -894,13 +924,26 @@ function open_rejection_modal(frm, return_targets) {
                 return;
             }
 
+            const line_rejections = [];
+            d.$wrapper.find('.ap-line-rej-row').each(function () {
+                const $el = $(this);
+                if ($el.find('.ap-line-rej-chk').is(':checked')) {
+                    line_rejections.push({
+                        name: $el.data('row-name'),
+                        idx: cint($el.data('row-idx')),
+                        comment: ($el.find('.ap-line-rej-txt').val() || '').trim()
+                    });
+                }
+            });
+
             frappe.call({
                 method: 'ap_automation.ap_automation.doctype.admin_weekly_vendor_claim.admin_weekly_vendor_claim.reject_or_return',
                 args: {
                     docname: frm.doc.name,
                     reason_code: values.reason_code,
                     remarks: values.remarks,
-                    return_to: values.return_to
+                    return_to: values.return_to,
+                    line_rejections: JSON.stringify(line_rejections)
                 },
                 freeze: true,
                 freeze_message: __('Logging return...'),
@@ -914,6 +957,29 @@ function open_rejection_modal(frm, return_targets) {
             });
         }
     });
+    const _vlines = frm.doc.vendor_lines || [];
+    if (_vlines.length && d.fields_dict.line_rejection_html) {
+        let html = '<div style="max-height:220px;overflow-y:auto;border:1px solid #e2e8f0;border-radius:8px;padding:8px;background:#f8fafc;">';
+        _vlines.forEach(r => {
+            const is_flagged = r.line_status === 'Disputed / Discrepancy';
+            const pre_txt = frappe.utils.escape_html(r.discrepancy_remarks || '');
+            const lbl = `Row #${r.idx}: <b>${frappe.utils.escape_html(r.vendor_name || r.vendor || '')}</b> | Inv: ${frappe.utils.escape_html(r.invoice_number || '-')} | ₹${flt(r.total_invoice_amount || r.amount || 0).toLocaleString('en-IN')}`;
+            html += `<div class="ap-line-rej-row" data-row-name="${frappe.utils.escape_html(r.name || '')}" data-row-idx="${r.idx}" style="padding:6px 8px;margin-bottom:6px;background:#fff;border:1px solid #e2e8f0;border-radius:6px;">
+                <label style="display:flex;align-items:center;gap:8px;margin:0;cursor:pointer;font-size:12px;">
+                    <input type="checkbox" class="ap-line-rej-chk" ${is_flagged ? 'checked' : ''} />
+                    <span>${lbl}</span>
+                </label>
+                <input type="text" class="form-control input-xs ap-line-rej-txt" placeholder="Enter rejection comment for Row #${r.idx}..." value="${pre_txt}" style="margin-top:6px;${is_flagged ? '' : 'display:none;'}" />
+            </div>`;
+        });
+        html += '</div>';
+        d.fields_dict.line_rejection_html.$wrapper.html(html);
+        d.$wrapper.on('change', '.ap-line-rej-chk', function () {
+            const $row = $(this).closest('.ap-line-rej-row');
+            const $inp = $row.find('.ap-line-rej-txt');
+            if ($(this).is(':checked')) { $inp.slideDown(100).focus(); } else { $inp.slideUp(100); }
+        });
+    }
     d.show();
 }
 
@@ -951,6 +1017,20 @@ function apply_grid_role_permissions(frm) {
     safe_toggle_enable('external_po_amount', true);
     safe_toggle_enable('external_po_date', true);
     safe_toggle_enable('po_attachment', true);
+    safe_toggle_enable('is_gst_split_line', true);
+
+    // Add "+ Split GST Row" helper button right next to "Add row" in Draft / Returned
+    const editable_st = ['Draft', 'Returned to Reception', 'Returned', 'Returned for Correction', ''];
+    if (editable_st.includes(frm.doc.status || 'Draft') && grid.wrapper) {
+        setTimeout(() => {
+            const $btns = grid.wrapper.find('.grid-buttons');
+            if ($btns.length && !$btns.find('.btn-split-gst-row').length) {
+                $('<button type="button" class="btn btn-xs btn-default btn-split-gst-row" style="margin-left:6px;border:1px solid #0284c7;color:#0369a1;font-weight:600;">+ Split GST Row</button>')
+                    .on('click', () => add_awvc_gst_split_row(frm))
+                    .appendTo($btns);
+            }
+        }, 150);
+    }
 }
 
 // --------------------------------------------------------------------------------------
@@ -1250,6 +1330,7 @@ const REQUIRED_GRID_COLUMNS = [
     { fieldname: 'vendor_name', columns: 2 },
     { fieldname: 'invoice_number', columns: 2 },
     { fieldname: 'invoice_date', columns: 2 },
+    { fieldname: 'is_gst_split_line', columns: 1 },
     { fieldname: 'company_voucher_no', columns: 2 },
     { fieldname: 'company_voucher_date', columns: 2 },
     { fieldname: 'receipt_attachment', columns: 2 },
@@ -1368,6 +1449,7 @@ const ADMIN_VENDOR_COL_WIDTHS = {
     vendor_name: 170,
     invoice_number: 135,
     invoice_date: 120,
+    is_gst_split_line: 115,
     company_voucher_no: 145,
     company_voucher_date: 135,
     receipt_attachment: 140,
@@ -1578,4 +1660,37 @@ function apply_admin_vendor_styles() {
         ${col_width_rules}
     `;
     document.head.appendChild(style);
+}
+
+
+function add_awvc_gst_split_row(frm) {
+    const rows = frm.doc.vendor_lines || [];
+    if (!rows.length) {
+        frappe.msgprint(__('Please add the first invoice row before clicking + Split GST Row.'));
+        return;
+    }
+    const prev = rows[rows.length - 1];
+    const child = frm.add_child('vendor_lines');
+    const copy_fields = [
+        'vendor_category', 'service_type', 'vendor', 'vendor_name',
+        'company', 'invoice_number', 'invoice_date', 'receipt_attachment',
+        'po_type', 'purchase_order', 'external_po_number', 'external_po_amount',
+        'external_po_date', 'po_attachment', 'bank_beneficiary_name',
+        'bank_account_number', 'bank_ifsc_code', 'penny_drop_status', 'bank_proof_attachment',
+        'tax_type'
+    ];
+    copy_fields.forEach(fn => {
+        if (prev[fn] !== undefined && prev[fn] !== null) {
+            child[fn] = prev[fn];
+        }
+    });
+    child.is_gst_split_line = 1;
+    child.base_amount = 0;
+    child.gst_rate = prev.gst_rate === '18%' ? '12%' : '18%';
+    child.tds_section = prev.tds_section || 'None / Exempt';
+    frm.refresh_field('vendor_lines');
+    frappe.show_alert({
+        message: __('Added GST Split Row for Invoice {0}. Enter the taxable amount & GST rate for this slab.', [prev.invoice_number || '']),
+        indicator: 'blue'
+    });
 }

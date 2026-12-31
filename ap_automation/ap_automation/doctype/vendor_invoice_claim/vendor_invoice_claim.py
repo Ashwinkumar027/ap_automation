@@ -17,7 +17,7 @@ from typing import Dict, Any, List, Optional, Union, Tuple
 import re
 import frappe
 from frappe import _
-from frappe.utils import now_datetime, flt, nowdate
+from frappe.utils import now_datetime, flt, nowdate, cint
 from ap_automation.controllers.ap_document import APDocument
 from ap_automation.exceptions import APValidationError, APSecurityError
 from ap_automation.services.duplicate_engine import register_spend_fingerprint, release_spend_fingerprint
@@ -209,7 +209,7 @@ class VendorInvoiceClaim(APDocument):
         10. Sets header vendor metadata (single vendor vs 'Multiple Vendors (N Bills)').
         """
         is_submitting = getattr(self, "docstatus", 0) == 1 or getattr(self, "status", "Draft") not in ("Draft", "Not Saved")
-        seen_bills = set()
+        seen_bills = {}  # (vendor, inv_no_lower) -> {first_row, idx, slabs: set, total_amt: float, vendor_label, raw_inv_no}
         distinct_vendors = []
 
         for idx, row in enumerate(self.items, start=1):
@@ -479,6 +479,16 @@ class VendorInvoiceClaim(APDocument):
                     log_and_throw(f"Row #{idx}: Invoice # / Bill Ref is mandatory.", title="Missing Invoice Number", doc=self)
                 if not getattr(row, "invoice_date", None):
                     log_and_throw(f"Row #{idx}: Invoice Date is mandatory.", title="Missing Invoice Date", doc=self)
+                # If this is a Same-Bill GST Split row, auto-inherit Bill Proof & Invoice Date from the primary row of that invoice
+                if cint(getattr(row, "is_gst_split_line", 0)) and row.vendor and (getattr(row, "invoice_number", None) or "").strip():
+                    _split_key = (row.vendor.strip(), (row.invoice_number or "").strip().lower())
+                    if _split_key in seen_bills:
+                        _parent_row = seen_bills[_split_key]["first_row"]
+                        if not getattr(row, "receipt_attachment", None) and getattr(_parent_row, "receipt_attachment", None):
+                            row.receipt_attachment = _parent_row.receipt_attachment
+                        if not getattr(row, "invoice_date", None) and getattr(_parent_row, "invoice_date", None):
+                            row.invoice_date = _parent_row.invoice_date
+
                 if not getattr(row, "receipt_attachment", None):
                     log_and_throw(
                         f"Row #{idx} ({row.vendor_name}): Bill Proof PDF/Photo attachment is strictly mandatory.",
@@ -486,20 +496,60 @@ class VendorInvoiceClaim(APDocument):
                         doc=self
                     )
 
-            # Intra-voucher duplicate invoice protection
+            # Intra-voucher duplicate invoice protection (with Same-Bill Multi-GST Split support)
             inv_no = (getattr(row, "invoice_number", None) or "").strip().lower()
             if row.vendor and inv_no:
                 bill_tuple = (row.vendor.strip(), inv_no)
-                if bill_tuple in seen_bills:
-                    log_and_throw(
-                        f"Row #{idx}: Duplicate Invoice detected! Invoice '{row.invoice_number}' for Vendor '{row.vendor_name or row.vendor}' is entered multiple times in this claim. Duplicate line items within the same claim are strictly prohibited.",
-                        title="Duplicate Line Item in Claim",
-                        doc=self
-                    )
-                seen_bills.add(bill_tuple)
-
-                # Cross-lane duplicate spend fingerprint check
+                is_split = cint(getattr(row, "is_gst_split_line", 0))
                 row_amt = flt(row.total_invoice_amount) or base_val
+                slab_key = (
+                    str(getattr(row, "gst_rate", "") or "").strip(),
+                    str(getattr(row, "tax_type", "") or "").strip(),
+                    round(flt(base_val), 2),
+                )
+                if bill_tuple in seen_bills:
+                    entry = seen_bills[bill_tuple]
+                    if not is_split:
+                        log_and_throw(
+                            f"Row #{idx}: Duplicate Invoice detected! Invoice '{row.invoice_number}' for Vendor '{row.vendor_name or row.vendor}' is entered multiple times in this claim. "
+                            f"If this is the same bill split across different GST rates, tick 'Same Bill (GST Split)' or click '+ Split GST Row'.",
+                            title="Duplicate Line Item in Claim",
+                            doc=self
+                        )
+                    # Inherit invoice_date & attachment from primary row if left empty
+                    parent_row = entry["first_row"]
+                    if not getattr(row, "invoice_date", None) and getattr(parent_row, "invoice_date", None):
+                        row.invoice_date = parent_row.invoice_date
+                    if not getattr(row, "receipt_attachment", None) and getattr(parent_row, "receipt_attachment", None):
+                        row.receipt_attachment = parent_row.receipt_attachment
+                    # Verify Invoice Date matches parent row
+                    if getattr(row, "invoice_date", None) and getattr(parent_row, "invoice_date", None):
+                        if str(row.invoice_date) != str(parent_row.invoice_date):
+                            log_and_throw(
+                                f"Row #{idx}: Same-Bill GST Split row for Invoice '{row.invoice_number}' must have the same Invoice Date ({parent_row.invoice_date}) as Row #{entry['idx']}.",
+                                title="GST Split Invoice Date Mismatch",
+                                doc=self
+                            )
+                    # Block accidental exact duplicate of same GST slab + same base amount
+                    if slab_key in entry["slabs"]:
+                        log_and_throw(
+                            f"Row #{idx}: Duplicate GST Split Line! Invoice '{row.invoice_number}' already has a row with the exact same GST rate ({slab_key[0]}), Tax Type ({slab_key[1]}), and Base Amount (INR {slab_key[2]:,.2f}).",
+                            title="Duplicate GST Split Line",
+                            doc=self
+                        )
+                    entry["slabs"].add(slab_key)
+                    entry["total_amt"] = round(entry["total_amt"] + row_amt, 2)
+                else:
+                    seen_bills[bill_tuple] = {
+                        "first_row": row,
+                        "idx": idx,
+                        "slabs": {slab_key},
+                        "total_amt": round(row_amt, 2),
+                        "vendor_label": row.vendor_name or row.vendor,
+                        "raw_inv_no": row.invoice_number,
+                    }
+
+                # Cross-lane duplicate spend fingerprint check (row level)
                 if row_amt > 0 and is_submitting:
                     from ap_automation.services.duplicate_engine import calculate_invoice_fingerprint
                     inv_hash = calculate_invoice_fingerprint(row.vendor_name or row.vendor, row.invoice_number, row_amt)
@@ -522,6 +572,27 @@ class VendorInvoiceClaim(APDocument):
                             doc=self
                         )
 
+        # Cross-lane duplicate check on aggregated invoice totals (for multi-row GST split bills)
+        if is_submitting and seen_bills:
+            from ap_automation.services.duplicate_engine import calculate_invoice_fingerprint
+            for _bkey, _entry in seen_bills.items():
+                if len(_entry["slabs"]) > 1 and _entry["total_amt"] > 0:
+                    comb_hash = calculate_invoice_fingerprint(_entry["vendor_label"], _entry["raw_inv_no"], _entry["total_amt"])
+                    collisions = frappe.get_all(
+                        "AP Spend Fingerprint",
+                        filters={"fingerprint_hash": comb_hash, "tier": "EXACT_INVOICE", "status": "ACTIVE"},
+                        fields=["document_type", "document_name", "company", "invoice_number", "amount"],
+                        limit=1,
+                    )
+                    for c in collisions:
+                        if c["document_name"] == self.name:
+                            continue
+                        log_and_throw(
+                            f"Cross-Lane Duplicate Spend Detected! Combined Invoice '{_entry['raw_inv_no']}' from '{_entry['vendor_label']}' (Total: INR {_entry['total_amt']:,.2f}) has already been claimed in {c['document_type']} #{c['document_name']} under Company '{c['company']}'.",
+                            title="Cross-Lane Duplicate Spend Detected",
+                            doc=self,
+                        )
+
         # Set parent header metadata
         if len(distinct_vendors) == 1:
             first_row = self.items[0]
@@ -532,13 +603,13 @@ class VendorInvoiceClaim(APDocument):
             self.bank_account_number = first_row.bank_account_number
             self.bank_ifsc_code = first_row.bank_ifsc_code
             self.bank_proof_attachment = first_row.bank_proof_attachment
-            if len(self.items) == 1:
+            if len(self.items) == 1 or len(seen_bills) == 1:
                 self.tax_invoice_number = first_row.invoice_number
                 self.tax_invoice_date = first_row.invoice_date
                 if not getattr(self, "tax_invoice_attachment", None):
                     self.tax_invoice_attachment = first_row.receipt_attachment
             else:
-                self.tax_invoice_number = f"Consolidated ({len(self.items)} Bills)"
+                self.tax_invoice_number = f"Consolidated ({len(seen_bills) or len(self.items)} Bills)"
         elif len(distinct_vendors) > 1:
             first_row = self.items[0]
             self.vendor = first_row.vendor
@@ -1557,11 +1628,48 @@ def get_external_po_details(vendor: str, external_po_number: str, exclude_claim:
 
 
 @frappe.whitelist()
-def dispute_vendor_claim(docname: str, reason_code: str, remarks: str, return_to: str = ""):
+def save_line_audit_remarks(docname: str, line_updates: Any = None):
     """
-    Whitelisted API: Flags a vendor claim as Disputed with forensic audit logging.
-    Ensures rejection is never silent and remarks are permanently preserved.
+    Whitelisted API: Allows any active approver/reviewer (Manager, Director, Accounts L1, Accounts Director)
+    to save per-line Bill Status and Auditor/Rejection Comments even when docstatus == 1.
     """
+    import json as _json
+    if not docname:
+        frappe.throw("Document Name is required.")
+    updates = _json.loads(line_updates) if isinstance(line_updates, str) else (line_updates or [])
+    if not isinstance(updates, list):
+        frappe.throw("Invalid line updates payload.")
+
+    doc = frappe.get_doc("Vendor Invoice Claim", docname)
+    allowed_statuses = {"Pending", "Accepted", "Disputed / Discrepancy"}
+    row_by_name = {r.name: r for r in (doc.items or [])}
+    row_by_idx = {cint(r.idx): r for r in (doc.items or [])}
+    changed = 0
+    for u in updates:
+        target = row_by_name.get(u.get("name")) or row_by_idx.get(cint(u.get("idx")))
+        if not target:
+            continue
+        new_status = (u.get("line_status") or target.line_status or "Pending").strip()
+        if new_status not in allowed_statuses:
+            new_status = "Pending"
+        new_remark = (u.get("discrepancy_remarks") or "").strip()
+        frappe.db.set_value(
+            "Vendor Invoice Item",
+            target.name,
+            {"line_status": new_status, "discrepancy_remarks": new_remark},
+            update_modified=False,
+        )
+        changed += 1
+    return {"status": "SUCCESS", "updated": changed}
+
+
+@frappe.whitelist()
+def dispute_vendor_claim(docname: str, reason_code: str, remarks: str, return_to: str = "", line_rejections: Any = None):
+    """
+    Whitelisted API: Flags a vendor claim as Disputed with forensic audit logging
+    and optional per-line rejection status + comments.
+    """
+    import json as _json
     if not docname:
         frappe.throw("Document Name is required.", title="Missing Document ID")
     if not remarks or len(remarks.strip()) < 10:
@@ -1572,7 +1680,35 @@ def dispute_vendor_claim(docname: str, reason_code: str, remarks: str, return_to
     now_str = frappe.utils.now()
     now_ts = frappe.utils.now_datetime()
 
-    dispute_msg = f"[{now_str}] Disputed by {user} | Reason: {reason_code} | Remarks: {remarks.strip()}"
+    # Apply per-line rejection comments & statuses if supplied
+    parsed_lines = _json.loads(line_rejections) if isinstance(line_rejections, str) else (line_rejections or [])
+    line_notes_summary = []
+    if isinstance(parsed_lines, list) and parsed_lines:
+        row_by_name = {r.name: r for r in (doc.items or [])}
+        row_by_idx = {cint(r.idx): r for r in (doc.items or [])}
+        for lr in parsed_lines:
+            target = row_by_name.get(lr.get("name")) or row_by_idx.get(cint(lr.get("idx")))
+            if not target:
+                continue
+            l_comment = (lr.get("comment") or lr.get("discrepancy_remarks") or "").strip() or remarks.strip()
+            target.line_status = "Disputed / Discrepancy"
+            target.discrepancy_remarks = l_comment
+            if doc.docstatus == 1:
+                frappe.db.set_value(
+                    "Vendor Invoice Item",
+                    target.name,
+                    {"line_status": "Disputed / Discrepancy", "discrepancy_remarks": l_comment},
+                    update_modified=False,
+                )
+            line_notes_summary.append(
+                f"Row #{target.idx} ({target.vendor_name or target.vendor} - Inv {target.invoice_number or 'N/A'}): {l_comment}"
+            )
+
+    full_remarks = remarks.strip()
+    if line_notes_summary:
+        full_remarks = full_remarks + "\nLine-Item Comments:\n- " + "\n- ".join(line_notes_summary)
+
+    dispute_msg = f"[{now_str}] Disputed by {user} | Reason: {reason_code} | Remarks: {full_remarks}"
     old_variance = doc.match_variance_details or ""
     doc.match_variance_details = f"{dispute_msg}\n{old_variance}".strip()
     origin_stage = doc.status or "Pending Accounts Review"
@@ -1595,7 +1731,7 @@ def dispute_vendor_claim(docname: str, reason_code: str, remarks: str, return_to
         "action_taken_by": user,
         "action": "REJECTED",
         "action_timestamp": now_ts,
-        "remarks": f"[{reason_code}] {remarks.strip()}"
+        "remarks": f"[{reason_code}] {full_remarks}"
     })
     doc.flags.ignore_validate = True
     doc.save(ignore_permissions=True)

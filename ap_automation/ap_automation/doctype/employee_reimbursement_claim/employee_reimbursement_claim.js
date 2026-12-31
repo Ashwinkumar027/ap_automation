@@ -474,6 +474,11 @@ frappe.ui.form.on('Employee Reimbursement Claim', {
         frm.set_df_property('participants', 'read_only', !can_edit_lines);
         frm.set_df_property('per_diem_breakdown', 'read_only', !is_draft_or_returned);
         frm.set_df_property('status', 'read_only', 1);
+        if (frm.fields_dict.expense_lines && frm.fields_dict.expense_lines.grid) {
+            try {
+                frm.fields_dict.expense_lines.grid.update_docfield_property('dispute_reason', 'read_only', is_reviewer_role ? 0 : 1);
+            } catch (e) {}
+        }
     },
 
     employee: function(frm) {
@@ -1182,44 +1187,96 @@ frappe.ui.form.on('Employee Reimbursement Claim', {
             const action_opts = can_return_l1
                 ? ['Return to Accounts L1 (Gokul)', 'Return to Receptionist', 'Return to Employee for Correction', 'Reject Permanently']
                 : ['Return to Employee for Correction', 'Return to Receptionist', 'Return to Accounts L1 (Gokul)', 'Reject Permanently'];
-            frappe.prompt([
-                {
-                    fieldname: 'action_type',
-                    fieldtype: 'Select',
-                    label: __('Review Action'),
-                    options: action_opts,
-                    default: can_return_l1 ? 'Return to Accounts L1 (Gokul)' : 'Return to Employee for Correction',
-                    reqd: 1
-                },
-                {
-                    fieldname: 'reason',
-                    fieldtype: 'Small Text',
-                    label: __('Reason / Correction Instructions'),
-                    reqd: 1
-                }
-            ], function(values) {
-                let return_to = 'Employee';
-                if (values.action_type === 'Return to Accounts L1 (Gokul)') return_to = 'Accounts L1';
-                else if (values.action_type === 'Return to Receptionist') return_to = 'Receptionist';
-                else if (values.action_type === 'Reject Permanently') return_to = 'REJECT';
-
-                frappe.call({
-                    method: 'ap_automation.services.employee_expense_approval_service.reject_claim_flexible',
-                    args: {
-                        voucher_name: frm.doc.name,
-                        reason: values.reason,
-                        return_to: return_to
+            const d = new frappe.ui.Dialog({
+                title: __('Reject / Return Decision — ') + frm.doc.name,
+                fields: [
+                    {
+                        fieldname: 'action_type',
+                        fieldtype: 'Select',
+                        label: __('Review Action'),
+                        options: action_opts,
+                        default: can_return_l1 ? 'Return to Accounts L1 (Gokul)' : 'Return to Employee for Correction',
+                        reqd: 1
                     },
-                    freeze: true,
-                    freeze_message: (return_to === 'Employee') ? __('Returning Claim...') : __('Rejecting Claim...'),
-                    callback: function(r) {
-                        if (r.message && r.message.status === 'SUCCESS') {
-                            frappe.show_alert({ message: r.message.message, indicator: 'orange' });
-                            frm.reload_doc();
-                        }
+                    {
+                        fieldname: 'reason',
+                        fieldtype: 'Small Text',
+                        label: __('Overall Reason / Correction Instructions'),
+                        reqd: 1
+                    },
+                    {
+                        fieldname: 'sb_erc_line_rej',
+                        fieldtype: 'Section Break',
+                        label: __('Line-Item Rejection Comments (Optional — tick specific expense lines to flag & comment)')
+                    },
+                    {
+                        fieldname: 'line_rejection_html',
+                        fieldtype: 'HTML'
                     }
+                ],
+                primary_action_label: __('Confirm Decision'),
+                primary_action(values) {
+                    let return_to = 'Employee';
+                    if (values.action_type === 'Return to Accounts L1 (Gokul)') return_to = 'Accounts L1';
+                    else if (values.action_type === 'Return to Receptionist') return_to = 'Receptionist';
+                    else if (values.action_type === 'Reject Permanently') return_to = 'REJECT';
+
+                    const line_rejections = [];
+                    d.$wrapper.find('.ap-line-rej-row').each(function() {
+                        const $el = $(this);
+                        if ($el.find('.ap-line-rej-chk').is(':checked')) {
+                            line_rejections.push({
+                                name: $el.data('row-name'),
+                                idx: cint($el.data('row-idx')),
+                                comment: ($el.find('.ap-line-rej-txt').val() || '').trim()
+                            });
+                        }
+                    });
+
+                    d.hide();
+                    frappe.call({
+                        method: 'ap_automation.services.employee_expense_approval_service.reject_claim_flexible',
+                        args: {
+                            voucher_name: frm.doc.name,
+                            reason: values.reason,
+                            return_to: return_to,
+                            line_rejections: JSON.stringify(line_rejections)
+                        },
+                        freeze: true,
+                        freeze_message: (return_to === 'Employee') ? __('Returning Claim...') : __('Rejecting Claim...'),
+                        callback: function(r) {
+                            if (r.message && r.message.status === 'SUCCESS') {
+                                frappe.show_alert({ message: r.message.message, indicator: 'orange' });
+                                frm.reload_doc();
+                            }
+                        }
+                    });
+                }
+            });
+            const _elines = frm.doc.expense_lines || [];
+            if (_elines.length && d.fields_dict.line_rejection_html) {
+                let html = '<div style="max-height:220px;overflow-y:auto;border:1px solid #e2e8f0;border-radius:8px;padding:8px;background:#f8fafc;">';
+                _elines.forEach(r => {
+                    const is_flagged = cint(r.is_disputed) === 1;
+                    const pre_txt = frappe.utils.escape_html(r.dispute_reason || '');
+                    const lbl = `Row #${r.idx}: <b>${frappe.utils.escape_html(r.expense_type || 'Expense')}</b> — ${frappe.utils.escape_html((r.description || '').slice(0, 45))} | ₹${flt(r.amount || 0).toLocaleString('en-IN')}`;
+                    html += `<div class="ap-line-rej-row" data-row-name="${frappe.utils.escape_html(r.name || '')}" data-row-idx="${r.idx}" style="padding:6px 8px;margin-bottom:6px;background:#fff;border:1px solid #e2e8f0;border-radius:6px;">
+                        <label style="display:flex;align-items:center;gap:8px;margin:0;cursor:pointer;font-size:12px;">
+                            <input type="checkbox" class="ap-line-rej-chk" ${is_flagged ? 'checked' : ''} />
+                            <span>${lbl}</span>
+                        </label>
+                        <input type="text" class="form-control input-xs ap-line-rej-txt" placeholder="Enter rejection comment for Row #${r.idx}..." value="${pre_txt}" style="margin-top:6px;${is_flagged ? '' : 'display:none;'}" />
+                    </div>`;
                 });
-            }, __('Reject / Return Decision'), __('Confirm Decision'));
+                html += '</div>';
+                d.fields_dict.line_rejection_html.$wrapper.html(html);
+                d.$wrapper.on('change', '.ap-line-rej-chk', function() {
+                    const $row = $(this).closest('.ap-line-rej-row');
+                    const $inp = $row.find('.ap-line-rej-txt');
+                    if ($(this).is(':checked')) { $inp.slideDown(100).focus(); } else { $inp.slideUp(100); }
+                });
+            }
+            d.show();
         }).addClass('btn-danger');
     },
 

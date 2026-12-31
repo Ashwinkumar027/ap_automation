@@ -593,12 +593,13 @@ def release_payment(voucher_name: str, payment_reference: Optional[str] = None, 
 # ==============================================================================
 
 @frappe.whitelist()
-def reject_claim_flexible(voucher_name: str, reason: str, return_to: str = "Employee") -> Dict[str, Any]:
+def reject_claim_flexible(voucher_name: str, reason: str, return_to: str = "Employee", line_rejections: Any = None) -> Dict[str, Any]:
     """
     Universal Rejection Router:
-    Allows approvers at ANY stage to return a claim with a mandatory reason.
-    Captures exact rejection stage, baseline amount, and line items hash for Fast-Track resubmissions.
+    Allows approvers at ANY stage to return a claim with a mandatory reason
+    and optional per-line rejection flags + comments.
     """
+    import json as _json
     user = frappe.session.user
     if not reason or not reason.strip():
         raise APValidationError("Rejection Reason is strictly mandatory when returning or rejecting a claim.")
@@ -612,6 +613,25 @@ def reject_claim_flexible(voucher_name: str, reason: str, return_to: str = "Empl
 
     target = str(return_to or "Employee").strip()
     reason_clean = reason.strip()
+
+    # Apply per-line rejection comments if supplied
+    parsed_lines = _json.loads(line_rejections) if isinstance(line_rejections, str) else (line_rejections or [])
+    line_notes_summary = []
+    if isinstance(parsed_lines, list) and parsed_lines:
+        row_by_name = {r.name: r for r in (doc.expense_lines or [])}
+        row_by_idx = {int(r.idx or 0): r for r in (doc.expense_lines or [])}
+        for lr in parsed_lines:
+            t_row = row_by_name.get(lr.get("name")) or row_by_idx.get(int(lr.get("idx") or 0))
+            if not t_row:
+                continue
+            l_comment = (lr.get("comment") or lr.get("dispute_reason") or "").strip() or reason_clean
+            t_row.is_disputed = 1
+            t_row.dispute_reason = l_comment
+            line_notes_summary.append(
+                f"Row #{t_row.idx} ({getattr(t_row, 'expense_type', '') or 'Expense'} - INR {flt(getattr(t_row, 'amount', 0)):,.2f}): {l_comment}"
+            )
+    if line_notes_summary:
+        reason_clean = reason_clean + "\nLine-Item Comments:\n- " + "\n- ".join(line_notes_summary)
 
     # Snapshot baseline state for Fast-Track Bypass Engine
     doc.rejected_at_stage = current_status

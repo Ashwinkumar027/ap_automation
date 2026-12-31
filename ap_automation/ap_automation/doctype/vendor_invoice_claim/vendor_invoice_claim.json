@@ -177,7 +177,8 @@
    "fieldname": "items",
    "fieldtype": "Table",
    "label": "Bills",
-   "options": "Vendor Invoice Item"
+   "options": "Vendor Invoice Item",
+   "allow_on_submit": 1
   },
   {
    "fieldname": "sb_invoice",
