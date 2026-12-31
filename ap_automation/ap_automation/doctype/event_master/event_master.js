@@ -429,3 +429,10 @@ function setup_event_master_actions(frm) {
         window.APReceiptGallery.refreshEventAggregatedButtons(frm, frm.doc.name);
     }
 }
+
+
+frappe.ui.form.on('Event Master', {
+    setup: function(frm) {
+        frm.set_query('company', function() { return { query: 'ap_automation.services.company_access_service.get_all_ap_companies' }; });
+    }
+});

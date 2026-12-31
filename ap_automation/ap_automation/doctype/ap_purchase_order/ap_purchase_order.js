@@ -246,7 +246,11 @@ function setup_dynamic_signatory_options(frm) {
         frm.refresh_field('signatory_name');
         return;
     }
-    frappe.db.get_value('Company', frm.doc.company_entity, ['ap_signatory_name', 'ap_alternate_name'], function(r) {
+    frappe.call({
+        method: 'ap_automation.services.company_access_service.get_ap_company_metadata',
+        args: { company_name: frm.doc.company_entity },
+        callback: function(res) {
+            const r = (res && res.message) || {};
         let opts = [...default_opts];
         if (r) {
             if (r.ap_signatory_name && !opts.includes(r.ap_signatory_name)) opts.unshift(r.ap_signatory_name);
@@ -256,6 +260,7 @@ function setup_dynamic_signatory_options(frm) {
         }
         frm.set_df_property('signatory_name', 'options', opts.join('\n'));
         frm.refresh_field('signatory_name');
+        }
     });
 }
 
@@ -1123,3 +1128,10 @@ function open_po_create_invoice_dialog(frm) {
         }
     });
 }
+
+
+frappe.ui.form.on('AP Purchase Order', {
+    setup: function(frm) {
+        frm.set_query('company_entity', function() { return { query: 'ap_automation.services.company_access_service.get_all_ap_companies' }; });
+    }
+});

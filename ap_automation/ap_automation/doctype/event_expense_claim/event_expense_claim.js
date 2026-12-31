@@ -1579,3 +1579,10 @@ frappe.ui.form.on("Event Expense Item", {
         }
     }
 });
+
+
+frappe.ui.form.on('Event Expense Claim', {
+    setup: function(frm) {
+        frm.set_query('company', function() { return { query: 'ap_automation.services.company_access_service.get_all_ap_companies' }; });
+    }
+});

@@ -2854,3 +2854,11 @@ function _ap_open_change_entity_dialog(frm) {
     });
     d.show();
 }
+
+
+frappe.ui.form.on('Employee Reimbursement Claim', {
+    setup: function(frm) {
+        frm.set_query('company', function() { return { query: 'ap_automation.services.company_access_service.get_all_ap_companies' }; });
+        frm.set_query('company', 'expense_lines', function() { return { query: 'ap_automation.services.company_access_service.get_all_ap_companies' }; });
+    }
+});

@@ -1153,3 +1153,10 @@ function open_imprest_row_quotes_modal(frm, row_idx) {
         }
     });
 }
+
+
+frappe.ui.form.on('Event Advance Request', {
+    setup: function(frm) {
+        frm.set_query('company', function() { return { query: 'ap_automation.services.company_access_service.get_all_ap_companies' }; });
+    }
+});

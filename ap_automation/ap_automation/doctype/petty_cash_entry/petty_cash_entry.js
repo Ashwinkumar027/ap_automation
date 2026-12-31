@@ -366,7 +366,7 @@ function auto_update_claim_title(frm) {
 
     const company_name = frm.doc.company;
     if (company_name) {
-        frappe.db.get_value('Company', company_name, 'abbr').then(r => {
+        frappe.call({ method: 'ap_automation.services.company_access_service.get_ap_company_metadata', args: { company_name } }).then(r => {
             let abbr = (r.message && r.message.abbr) ? r.message.abbr : company_name.split(' ')[0];
             const title_val = `${month_str} - ${week_str} - ${abbr}`;
             if (frm.doc.claim_title !== title_val) {
