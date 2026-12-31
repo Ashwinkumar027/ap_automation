@@ -343,6 +343,11 @@ class AdminWeeklyVendorClaim(Document):
         if not old_doc:
             return
 
+        # Allow Receptionist/Maker to freely fix GST, Tax Type, and TDS while still in Draft or Returned to Receptionist
+        editable_statuses = ('Draft', 'Returned to Receptionist')
+        if self.status in editable_statuses and old_doc.status in editable_statuses:
+            return
+
         user = frappe.session.user if getattr(frappe, "session", None) else "Administrator"
         roles = frappe.get_roles(user) if user else []
         is_accounts_authorized = any(r in roles for r in ["Accounts User", "Accounts Manager", "Accounts L1 Auditor", "Accounts Director", "AP Director", "System Manager", "Administrator"])
