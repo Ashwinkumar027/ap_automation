@@ -264,6 +264,27 @@ def audit_and_sanction_weekly_batch(batch_name: str, remarks: Optional[str] = No
                     {"status": "Pending Accounts L2", "weekly_audit_batch": batch.name},
                     update_modified=False,
                 )
+                try:
+                    c_doc = frappe.get_doc("Employee Reimbursement Claim", v_id)
+                    already_logged = any(
+                        "Accounts L1 Audit" in (t.level_name or "") and batch.name in (t.remarks or "")
+                        for t in (c_doc.approval_trail or [])
+                    )
+                    if not already_logged:
+                        c_doc.append("approval_trail", {
+                            "level_number": 6,
+                            "level_name": "Accounts L1 Audit (Weekly Batch)",
+                            "action_taken_by": user,
+                            "action": "VERIFIED",
+                            "action_timestamp": now_datetime(),
+                            "remarks": f"Audited via Weekly Batch #{batch.name}. {remarks or ''}".strip(),
+                        })
+                        c_doc.flags.ignore_validate = True
+                        c_doc.flags.ignore_links = True
+                        c_doc.flags.ignore_validate_update_after_submit = True
+                        c_doc.save(ignore_permissions=True)
+                except Exception:
+                    pass
 
     batch.status = "Pending Accounts Director"
     batch.accounts_l1_auditor = user
@@ -1235,6 +1256,15 @@ def fetch_eligible_claims_for_batch(
                 live_net = flt(live_cl.net_payable_amount if live_cl.net_payable_amount is not None else live_cl.sanctioned_amount)
                 if live_net >= 0:
                     it.sanctioned_amount = round(live_net, 2)
+            if batch.status in ("Draft", "Pending Accounts L1 Audit"):
+                cur_claim_st = frappe.db.get_value("Employee Reimbursement Claim", it.voucher_no, "status")
+                if cur_claim_st == "Admin L2 Approved":
+                    frappe.db.set_value(
+                        "Employee Reimbursement Claim",
+                        it.voucher_no,
+                        {"status": "Pending Accounts L1", "weekly_audit_batch": batch.name},
+                        update_modified=False,
+                    )
         c_amt = flt(it.claimed_amount)
         s_amt = flt(it.sanctioned_amount or it.claimed_amount)
         total_claimed += c_amt

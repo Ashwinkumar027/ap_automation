@@ -1306,12 +1306,15 @@ frappe.ui.form.on('Employee Reimbursement Claim', {
             const pre_link = frm.doc.pre_approval_attachment
                 ? `<a href="${frm.doc.pre_approval_attachment}" target="_blank" style="margin-left:10px;font-weight:700;color:#1d4ed8;text-decoration:underline;">📎 View Pre-Approval Proof</a>`
                 : '';
+            const batch_badge = frm.doc.weekly_audit_batch
+                ? `<a href="/app/weekly-accounts-audit-batch/${encodeURIComponent(frm.doc.weekly_audit_batch)}" style="margin-left:10px;padding:2px 8px;border-radius:12px;background:#dcfce7;border:1px solid #86efac;color:#166534;font-weight:700;font-size:11.5px;text-decoration:none;">📦 Batch: ${frappe.utils.escape_html(frm.doc.weekly_audit_batch)}</a>`
+                : '';
 
             const card_html = mgr_row ? `
                 <div class="ap-reimb-mgr-approval-card" style="margin: 8px 0 12px 0; padding: 10px 14px; border-radius: 9px; background: #f0fdf4; border: 1px solid #86efac; border-left: 4px solid #16a34a; color: #14532d; font-size: 12.5px; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px;">
                     <div>
                         <span style="font-weight: 800;">✅ Reporting Manager / Dept Approved:</span>
-                        <b>${mgr_name}</b> &nbsp;|&nbsp; Dept: <b>${dept}</b>${ts ? ` &nbsp;|&nbsp; Approved On: <b>${ts}</b>` : ''}${pre_link}
+                        <b>${mgr_name}</b> &nbsp;|&nbsp; Dept: <b>${dept}</b>${ts ? ` &nbsp;|&nbsp; Approved On: <b>${ts}</b>` : ''}${pre_link}${batch_badge}
                         ${rem ? `<div style="margin-top: 3px; color: #166534; font-size: 12px;">💬 Manager Remarks: "${rem}"</div>` : ''}
                     </div>
                 </div>
