@@ -3158,3 +3158,70 @@ def resubmit_vendor_invoice_claim(docname: str, remarks: str = "") -> Dict[str, 
         "notified": notify_to,
         "message": _("Claim {0} resubmitted directly to {1}!").format(doc.name, target_status),
     }
+
+
+@frappe.whitelist()
+def bulk_approve_vendor_claims(
+    docnames: Any,
+    remarks: str = "",
+    tally_reference: str = "",
+    add_to_batch: int = 0,
+) -> Dict[str, Any]:
+    """
+    Bulk approves multiple selected Vendor Invoice Claims from List View.
+    Strictly routes each claim through its exact existing stage approval function
+    so every RBAC, self-approval, Penny Drop, and audit guard runs untouched.
+    """
+    import json as _json
+    names = _json.loads(docnames) if isinstance(docnames, str) else (docnames or [])
+    if not isinstance(names, list) or not names:
+        frappe.throw("Please select at least one Vendor Invoice Claim to approve.")
+
+    approved = []
+    failed = []
+    remarks_clean = (remarks or "Bulk Approved").strip()
+    tally_clean = (tally_reference or "").strip()
+
+    for name in names:
+        try:
+            if not frappe.db.exists("Vendor Invoice Claim", name):
+                failed.append({"name": name, "reason": "Document not found."})
+                continue
+            status = frappe.db.get_value("Vendor Invoice Claim", name, "status") or ""
+            if status == "Pending Manager Approval":
+                approve_vendor_claim_by_manager(name, remarks=remarks_clean)
+            elif status == "Pending HoD Approval":
+                approve_vendor_claim_by_hod(name, remarks=remarks_clean)
+            elif status == "Pending Director Approval":
+                approve_vendor_claim_by_director(name, remarks=remarks_clean)
+            elif status == "Pending Accounts Review":
+                ref = tally_clean or f"BULK-L1-{frappe.utils.nowdate()}"
+                verify_vendor_claim_by_accounts_l1(name, tally_reference=ref, remarks=remarks_clean)
+            elif status == "Pending Accounts L2 Approval":
+                approve_vendor_claim_by_accounts_l2(name, remarks=remarks_clean)
+            else:
+                failed.append({"name": name, "reason": f"Not in an approvable review stage (Status: {status})."})
+                continue
+            new_status = frappe.db.get_value("Vendor Invoice Claim", name, "status") or ""
+            approved.append({"name": name, "old_status": status, "new_status": new_status})
+        except Exception as e:
+            err_msg = str(e) or repr(e)
+            failed.append({"name": name, "reason": err_msg[:220]})
+
+    batches_updated = []
+    if cint(add_to_batch) and approved:
+        try:
+            from ap_automation.services.weekly_vendor_batch_service import add_selected_claims_to_weekly_vendor_batch
+            b_res = add_selected_claims_to_weekly_vendor_batch([a["name"] for a in approved])
+            batches_updated = b_res.get("batches") or []
+        except Exception as e:
+            frappe.log_error(frappe.get_traceback(), "Bulk Approve -> Auto-Batch Warning")
+
+    return {
+        "status": "SUCCESS",
+        "approved_count": len(approved),
+        "failed_count": len(failed),
+        "approved": approved,
+        "failed": failed,
+        "batches": batches_updated,
+    }

@@ -430,7 +430,10 @@ frappe.ui.form.on('Employee Reimbursement Claim', {
                 generate_per_diem_breakdown_dialog(frm);
             }, __('Per Diem'));
         }
-        frm.trigger('calculate_totals');
+        if (!frm.is_new() && !['Paid', 'Cancelled', 'Settled'].includes(frm.doc.status || '') && _ap_can_change_entity()) {
+            frm.add_custom_button(__('Change Entity / Company'), () => _ap_open_change_entity_dialog(frm), __('Actions'));
+        }
+                frm.trigger('calculate_totals');
         disable_auto_save_on_attach(frm); setTimeout(() => bind_custom_grid_uploaders(frm), 250);
     },
 
@@ -2761,3 +2764,79 @@ frappe.ui.form.on('Employee Reimbursement Item', {
         });
     }
 });
+
+
+function _ap_can_change_entity() {
+    if (frappe.session.user === 'Administrator') return true;
+    return frappe.user.has_role([
+        'Receptionist', 'Admin L1 Approver', 'Admin L2 Approver', 'Admin Manager',
+        'Accounts L1 Auditor', 'Accounts User', 'Accounts Manager',
+        'Accounts Director', 'AP Director', 'System Manager'
+    ]);
+}
+
+function _ap_open_change_entity_dialog(frm) {
+    const d = new frappe.ui.Dialog({
+        title: __('Change Entity / Company — ') + frm.doc.name,
+        fields: [
+            {
+                fieldname: 'current_company',
+                fieldtype: 'Data',
+                label: __('Current Entity'),
+                default: frm.doc.company || '',
+                read_only: 1
+            },
+            {
+                fieldname: 'new_company',
+                fieldtype: 'Link',
+                options: 'Company',
+                label: __('Correct Entity / Company'),
+                default: frm.doc.company || '',
+                reqd: 1
+            },
+            {
+                fieldname: 'apply_to_all_lines',
+                fieldtype: 'Check',
+                label: __('Apply new Entity to all line items in this claim'),
+                default: 1
+            },
+            {
+                fieldname: 'reason',
+                fieldtype: 'Small Text',
+                label: __('Reason for Entity Change (Mandatory)'),
+                reqd: 1
+            }
+        ],
+        primary_action_label: __('Update Entity'),
+        primary_action(values) {
+            if (!values.reason || values.reason.trim().length < 5) {
+                frappe.msgprint(__('Please enter a reason (minimum 5 characters).'));
+                return;
+            }
+            frappe.call({
+                method: 'ap_automation.services.entity_correction_service.change_claim_entity',
+                args: {
+                    doctype: frm.doctype,
+                    docname: frm.doc.name,
+                    new_company: values.new_company,
+                    reason: values.reason.trim(),
+                    apply_to_all_lines: values.apply_to_all_lines ? 1 : 0
+                },
+                freeze: true,
+                freeze_message: __('Updating Entity...'),
+                callback(r) {
+                    if (r && r.message && r.message.status === 'SUCCESS') {
+                        d.hide();
+                        let msg = r.message.message;
+                        if (r.message.detached_batch) {
+                            msg += ` (Detached from old batch ${r.message.detached_batch} for clean re-batching)`;
+                        }
+                        frappe.show_alert({ message: msg, indicator: 'green' });
+                        frm.reload_doc();
+                    }
+                }
+            });
+        }
+    });
+    d.show();
+}

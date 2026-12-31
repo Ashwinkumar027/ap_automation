@@ -222,6 +222,10 @@ function setup_vendor_batch_buttons(frm) {
 
     // 3. IDFC Bank Disbursal Excel Download (.xlsx)
     if (['Approved for Payment', 'Paid'].includes(status)) {
+        frm.add_custom_button(__('📦 Download Bills & Bank Proofs (ZIP)'), function() {
+            window.open(`/api/method/ap_automation.services.weekly_vendor_batch_service.download_weekly_vendor_batch_proofs_zip?batch_name=${encodeURIComponent(frm.doc.name)}`, '_blank');
+        }, __('Exports'));
+
         frm.add_custom_button(__('🏛️ IDFC Bank Disbursal Excel (.xlsx)'), function() {
             window.open(`/api/method/ap_automation.services.idfc_bank_excel_generator.download_idfc_weekly_vendor_batch_excel?batch_name=${encodeURIComponent(frm.doc.name)}`, '_blank');
         }).addClass('btn-info').css({

@@ -375,10 +375,10 @@ class EventExpenseClaim(APDocument):
         super().before_save()
 
     def before_submit(self):
-        """Set status to Submitted (or keeps fast-track target status)."""
+        """Route newly submitted Event Expense Claims to Pending Director Approval before Accounts L1."""
         self.flags.in_workflow_transition = True
         if not getattr(self.flags, "is_resubmission", False) or not self.status:
-            self.status = "Submitted"
+            self.status = "Pending Director Approval"
 
     def on_submit(self):
         """Submit hook: synchronizes Event Master SPOC actual spends and notifies Accounts L1."""
@@ -442,14 +442,20 @@ def reject_or_return_event_claim(claim_name: str, reason: str):
         amount=float(getattr(doc, "total_claim_amount", 0.0) or getattr(doc, "net_payable_to_spoc", 0.0) or 0.0),
         user=user,
     )
-    if not perm_ctx["can_return_to_spoc"]:
+    is_dir_actor = _can_director_approve_event_claim(doc, user)
+    if not (perm_ctx["can_return_to_spoc"] or (doc.status == "Pending Director Approval" and is_dir_actor)):
         frappe.throw("You do not have permission to reject or return this Event Expense Claim.", exc=frappe.PermissionError)
 
-    if doc.status not in ("Submitted", "Accounts Verified", "Under Accounts Director Review"):
-        frappe.throw(f"Only Submitted / In-Review claims can be returned to SPOC. Current status is '{doc.status}'.")
+    if doc.status not in ("Pending Director Approval", "Submitted", "Accounts Verified", "Under Accounts Director Review"):
+        frappe.throw(f"Only In-Review claims can be returned to SPOC. Current status is '{doc.status}'.")
 
     origin_stage = doc.status
-    rejected_role = "Accounts Director" if origin_stage == "Under Accounts Director Review" else "Accounts L1 Auditor"
+    if origin_stage == "Pending Director Approval":
+        rejected_role = "Executive Director"
+    elif origin_stage == "Under Accounts Director Review":
+        rejected_role = "Accounts Director"
+    else:
+        rejected_role = "Accounts L1 Auditor"
     baseline_amt = float(doc.total_claim_amount or doc.total_amount or 0.0)
 
     # Unlock header and child rows so SPOC can edit line items & attachments
@@ -533,17 +539,21 @@ def resubmit_event_claim(claim_name: str) -> Dict[str, Any]:
             f"Bypassed Accounts L1 audit directly to <b>Accounts Director Review</b>."
         )
         resp_msg = f"Fast-Track Resubmitted! Returned directly to Accounts Director (bypassed Accounts L1)."
+    elif origin_stage == "Pending Director Approval" or current_amt > baseline_amt:
+        target_status = "Pending Director Approval"
+        if current_amt > baseline_amt and origin_stage != "Pending Director Approval":
+            comment_msg = (
+                f"⚠️ <b>Cost Escalation Re-Approval:</b> Total claim increased from ₹ {baseline_amt:,.2f} "
+                f"to ₹ {current_amt:,.2f}. Routed back to <b>Executive Director Approval</b>."
+            )
+            resp_msg = f"Claim resubmitted with cost escalation (₹ {current_amt:,.2f}). Routed to Director Approval."
+        else:
+            comment_msg = f"🚀 <b>Claim Resubmitted:</b> Resubmitted by SPOC ({user}) for Executive Director approval."
+            resp_msg = f"Claim resubmitted successfully for Executive Director approval."
     else:
         target_status = "Submitted"
-        if origin_stage == "Under Accounts Director Review" and current_amt > baseline_amt:
-            comment_msg = (
-                f"⚠️ <b>Cost Escalation Re-Audit:</b> Total claim increased from ₹ {baseline_amt:,.2f} "
-                f"to ₹ {current_amt:,.2f}. Routed back to <b>Accounts L1 Audit</b> for re-verification."
-            )
-            resp_msg = f"Claim resubmitted with cost escalation (₹ {current_amt:,.2f}). Routed to Accounts L1 Audit."
-        else:
-            comment_msg = f"🚀 <b>Claim Resubmitted:</b> Resubmitted by SPOC ({user}) for Accounts L1 verification."
-            resp_msg = f"Claim resubmitted successfully for Accounts verification."
+        comment_msg = f"🚀 <b>Claim Resubmitted:</b> Resubmitted by SPOC ({user}) for Accounts L1 verification."
+        resp_msg = f"Claim resubmitted successfully for Accounts verification."
 
     doc.flags.in_workflow_transition = True
     doc.flags.ignore_permissions = True
@@ -611,14 +621,82 @@ def submit_event_expense_claim(claim_name: str) -> Dict[str, Any]:
     doc.flags.in_workflow_transition = True
     doc.flags.ignore_permissions = True
     doc.submit()
-    doc.add_comment("Comment", f"🚀 <b>Submitted for Accounts Verification:</b> Claim submitted by {user}.")
+    doc.add_comment("Comment", f"🚀 <b>Submitted for Executive Director Approval:</b> Claim submitted by {user} (will route to Accounts L1 after Director approval).")
     frappe.db.commit()
 
     return {
         "status": "SUCCESS",
         "claim": doc.name,
         "new_status": doc.status,
-        "message": f"Event Expense Claim #{doc.name} submitted successfully for Accounts review.",
+        "message": f"Event Expense Claim #{doc.name} submitted for Executive Director approval.",
+    }
+
+
+def _can_director_approve_event_claim(doc, user: str) -> bool:
+    """Checks if `user` is authorized to give pre-Accounts Executive Director / Manager approval on an Event Expense Claim."""
+    if not user:
+        return False
+    if user == "Administrator":
+        return True
+    roles = set(frappe.get_roles(user) or [])
+    if "System Manager" in roles:
+        return True
+    # Zero self-approval guard for non-admin users
+    spoc_user = frappe.db.get_value("Employee", doc.spoc, "user_id") or doc.spoc if getattr(doc, "spoc", None) else None
+    if user in (doc.owner, getattr(doc, "spoc", None), spoc_user):
+        return False
+    if roles.intersection({"Executive Director", "AP Director", "Accounts Director", "Director", "Accounts Manager"}):
+        return True
+    # Also allow Reporting Manager of the Event SPOC
+    if getattr(doc, "spoc", None):
+        emp_name = frappe.db.get_value("Employee", {"user_id": doc.spoc}, "name") or (doc.spoc if frappe.db.exists("Employee", doc.spoc) else None)
+        if emp_name:
+            reports_to = frappe.db.get_value("Employee", emp_name, "reports_to")
+            if reports_to:
+                mgr_user = frappe.db.get_value("Employee", reports_to, "user_id")
+                if mgr_user and mgr_user == user:
+                    return True
+    return False
+
+
+@frappe.whitelist()
+def approve_event_claim_by_director(claim_name: str, remarks: Optional[str] = None) -> Dict[str, Any]:
+    """
+    Pre-Accounts Executive Director / Business Head Approval on Event Expense Claim:
+    Transitions 'Pending Director Approval' -> 'Submitted' (Accounts L1 Review Queue)
+    and notifies Accounts L1 (Gokul).
+    """
+    if not claim_name or not frappe.db.exists("Event Expense Claim", claim_name):
+        raise APValidationError(f"Event Expense Claim '{claim_name}' not found.")
+
+    doc = frappe.get_doc("Event Expense Claim", claim_name)
+    user = frappe.session.user
+    if not _can_director_approve_event_claim(doc, user):
+        raise APSecurityError("Unauthorized: Only an Executive Director / AP Director / Reporting Manager (non-claimant) can approve this Event Expense Claim.")
+
+    if doc.status != "Pending Director Approval":
+        raise APValidationError(f"Claim '{claim_name}' is not awaiting Director approval. Current status: '{doc.status}'.")
+
+    remarks_clean = (remarks or "Approved by Executive Director").strip()
+    frappe.db.set_value("Event Expense Claim", claim_name, "status", "Submitted", update_modified=True)
+    doc.reload()
+    doc.add_comment(
+        "Comment",
+        f"✅ <b>Director Approved (Pre-Accounts Gate):</b> Approved by {user}. Routed to <b>Accounts L1 Verification</b>. Remarks: {frappe.utils.escape_html(remarks_clean)}",
+    )
+    frappe.db.commit()
+
+    try:
+        from ap_automation.services.employee_reimbursement_notification_service import notify_event_expense_submitted
+        notify_event_expense_submitted(doc, is_resubmission=False)
+    except Exception:
+        frappe.log_error(title="Event Expense Director Approval Email Error", message=frappe.get_traceback())
+
+    return {
+        "status": "SUCCESS",
+        "claim": doc.name,
+        "new_status": "Submitted",
+        "message": f"Event Expense Claim #{doc.name} approved by Director and routed to Accounts L1 Review.",
     }
 
 
@@ -819,6 +897,7 @@ def get_event_expense_ui_context(claim_name: str) -> Dict[str, Any]:
         "status": doc.status,
         "docstatus": doc.docstatus,
         "reconciliation": recon,
+        "can_director_approve": _can_director_approve_event_claim(doc, frappe.session.user),
         **actor_ctx,
     }
 

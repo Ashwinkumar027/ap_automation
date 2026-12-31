@@ -946,7 +946,12 @@ def download_idfc_weekly_vendor_batch_excel(batch_name: str):
         if payable_amt <= 0:
             continue
 
-        b_name = it.supplier_name or it.supplier or "VENDOR"
+        claim_doc = frappe.get_doc("Vendor Invoice Claim", it.invoice_claim) if it.invoice_claim and frappe.db.exists("Vendor Invoice Claim", it.invoice_claim) else None
+        b_name = _resolve_vendor_beneficiary_name(
+            bank_beneficiary_name=it.supplier_name,
+            vendor_name=it.supplier_name,
+            vendor_id=supplier_id,
+        )
         b_ac = it.bank_account_number or ""
         b_ifsc = it.bank_ifsc or ""
 
@@ -958,7 +963,7 @@ def download_idfc_weekly_vendor_batch_excel(batch_name: str):
                 .format(b_name, supplier_id, it.invoice_claim)
             )
 
-        email = frappe.db.get_value("Supplier", supplier_id, "email_id") or "" if supplier_id else ""
+        email = _resolve_spoc_creator_email(doc=claim_doc, supplier_id=supplier_id)
 
         if supplier_id not in vendor_groups:
             vendor_groups[supplier_id] = {
@@ -987,6 +992,13 @@ def download_idfc_weekly_vendor_batch_excel(batch_name: str):
         transaction_date_str=tx_date_str,
         filename_prefix=f"IDFC_Vendor_Batch_{batch_name}"
     )
+
+    # Archive latest IDFC Bank Disbursal Excel onto the Weekly Vendor Payment Batch for audit trail
+    try:
+        from frappe.utils.file_manager import save_file
+        save_file(filename, filebytes, "Weekly Vendor Payment Batch", batch.name, is_private=1)
+    except Exception:
+        pass
 
     frappe.response["filename"] = filename
     frappe.response["filecontent"] = filebytes

@@ -193,7 +193,7 @@
    "fieldtype": "Select",
    "in_list_view": 1,
    "label": "Status",
-   "options": "Draft\nSubmitted\nReturned to SPOC\nAccounts Verified\nUnder Accounts Director Review\nApproved for Payment\nSettled\nRejected",
+   "options": "Draft\nPending Director Approval\nSubmitted\nReturned to SPOC\nAccounts Verified\nUnder Accounts Director Review\nApproved for Payment\nSettled\nRejected",
    "read_only": 1,
    "allow_on_submit": 1
   },

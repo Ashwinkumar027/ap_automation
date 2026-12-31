@@ -382,6 +382,39 @@ function bind_submitted_claim_buttons(frm, ctx, recon) {
     const is_final = cint(frm.doc.is_final_settlement) === 1 || is_zero_refund;
     const recon_type = (recon && recon.settlement_type) || frm._live_recon_type || frm.doc.settlement_type || 'PAYABLE_TO_SPOC';
 
+    // STAGE 1: PRE-ACCOUNTS DIRECTOR APPROVAL
+    if (status === 'Pending Director Approval') {
+        frm.dashboard.set_headline_alert(
+            '<div class="alert alert-warning" style="margin:0;">⏳ <b>Pending Executive Director Approval:</b> This Event Expense Claim requires Director approval before routing to Accounts L1 Verification.</div>'
+        );
+        if (ctx.can_director_approve) {
+            add_stage_btn(frm.add_custom_button(__('✅ Approve Event Claim (Director)'), function() {
+                frappe.prompt([
+                    {
+                        fieldname: 'remarks',
+                        fieldtype: 'Small Text',
+                        label: __('Director Approval Remarks (Optional)'),
+                        default: 'Approved for Accounts L1 verification.'
+                    }
+                ], function(values) {
+                    frappe.call({
+                        method: 'ap_automation.ap_automation.doctype.event_expense_claim.event_expense_claim.approve_event_claim_by_director',
+                        args: { claim_name: frm.doc.name, remarks: values.remarks || '' },
+                        freeze: true,
+                        freeze_message: __('Approving & routing to Accounts L1...'),
+                        callback: function(r) {
+                            if (r.message && r.message.status === 'SUCCESS') {
+                                frappe.show_alert({ message: r.message.message, indicator: 'green' });
+                                frm.reload_doc();
+                            }
+                        }
+                    });
+                }, __('Executive Director Approval'), __('Approve & Forward to Accounts L1'));
+            }).addClass('btn-primary'));
+            add_stage_btn(add_return_to_spoc_btn(frm));
+        }
+    }
+
     // STAGE 2: ACCOUNTS L1 AUDIT ON SUBMITTED CLAIM
     if (status === 'Submitted' && ctx.can_verify_l1) {
         let l1_btn_label = __('✅ Verify Ground Bills (Accounts L1)');

@@ -758,3 +758,186 @@ def send_back_vendor_batch_item(
             invoice_claim, claim.owner, batch.total_payable_amount
         ),
     }
+
+
+@frappe.whitelist()
+def add_selected_claims_to_weekly_vendor_batch(docnames: Any) -> Dict[str, Any]:
+    """
+    Groups selected Vendor Invoice Claims by Company and adds them into each Company's
+    open Weekly Vendor Payment Batch (creating one if needed) for centralized IDFC Excel
+    & Bills/Bank Proofs ZIP storage and disbursal.
+    """
+    import json as _json
+    names = _json.loads(docnames) if isinstance(docnames, str) else (docnames or [])
+    if not isinstance(names, list) or not names:
+        frappe.throw("Please select at least one Vendor Invoice Claim.")
+
+    eligible_statuses = {
+        "Pending Accounts Review",
+        "Pending Accounts L2 Approval",
+        "Approved for Payment",
+        "Queued for Payment Release",
+    }
+    by_company = {}
+    skipped = []
+
+    for name in names:
+        if not frappe.db.exists("Vendor Invoice Claim", name):
+            skipped.append({"name": name, "reason": "Not found"})
+            continue
+        claim = frappe.get_doc("Vendor Invoice Claim", name)
+        if claim.status not in eligible_statuses:
+            skipped.append({"name": name, "reason": f"Status '{claim.status}' is not eligible for Weekly Vendor Batch"})
+            continue
+        existing_batch = getattr(claim, "batch_id", None)
+        if existing_batch and frappe.db.exists("Weekly Vendor Payment Batch", existing_batch):
+            b_st = frappe.db.get_value("Weekly Vendor Payment Batch", existing_batch, "status")
+            if b_st not in ("Cancelled", "Rejected"):
+                skipped.append({"name": name, "reason": f"Already linked to Batch {existing_batch}"})
+                continue
+        co = claim.company or frappe.defaults.get_user_default("Company")
+        by_company.setdefault(co, []).append(claim)
+
+    batches_info = []
+    friday_dt = get_current_friday()
+
+    for company, claims in by_company.items():
+        # Reuse existing open batch for this company if present
+        existing_name = frappe.db.get_value(
+            "Weekly Vendor Payment Batch",
+            {"company": company, "status": ["in", ["Draft", "Pending Accounts Review", "Pending Accounts Director"]]},
+            "name",
+            order_by="creation desc",
+        )
+        if existing_name:
+            batch = frappe.get_doc("Weekly Vendor Payment Batch", existing_name)
+        else:
+            batch = frappe.new_doc("Weekly Vendor Payment Batch")
+            batch.company = company
+            batch.batch_date = friday_dt
+            batch.status = "Pending Accounts Director" if all(c.status == "Approved for Payment" for c in claims) else "Pending Accounts Review"
+
+        existing_ids = {it.invoice_claim for it in (batch.items or [])}
+        added_here = 0
+        for c in claims:
+            if c.name in existing_ids:
+                continue
+            # Resolve vendor & bank from first non-disputed row or parent
+            first_row = next((r for r in (c.items or []) if getattr(r, "line_status", "") != "Disputed / Discrepancy"), None)
+            supp = (first_row.vendor if first_row else None) or c.vendor or ""
+            supp_name = (first_row.vendor_name if first_row else None) or c.vendor_name or supp
+            b_ac = (first_row.bank_account_number if first_row else None) or c.bank_account_number or ""
+            b_ifsc = (first_row.bank_ifsc_code if first_row else None) or c.bank_ifsc_code or ""
+            inv_no = c.tax_invoice_number or (first_row.invoice_number if first_row else "") or ""
+
+            batch.append("items", {
+                "invoice_claim": c.name,
+                "supplier": supp,
+                "supplier_name": supp_name,
+                "invoice_number": inv_no,
+                "net_payable_amount": flt(c.net_payable_amount or 0.0),
+                "bank_account_number": b_ac,
+                "bank_ifsc": b_ifsc,
+                "status": "Pending Payment",
+                "base_amount": flt(c.base_amount or 0.0),
+                "gst_amount": flt(c.gst_amount or 0.0),
+                "tds_amount": flt(c.tds_amount or 0.0),
+            })
+            added_here += 1
+
+        _recalculate_vendor_batch_totals(batch)
+        batch.flags.ignore_validate = True
+        if batch.is_new():
+            batch.insert(ignore_permissions=True)
+        else:
+            batch.save(ignore_permissions=True)
+
+        for c in claims:
+            frappe.db.set_value("Vendor Invoice Claim", c.name, "batch_id", batch.name, update_modified=False)
+
+        batches_info.append({"batch_name": batch.name, "company": company, "added": added_here})
+
+    return {
+        "status": "SUCCESS",
+        "batches": batches_info,
+        "skipped": skipped,
+    }
+
+
+@frappe.whitelist()
+def download_weekly_vendor_batch_proofs_zip(batch_name: str):
+    """
+    Bundles all Vendor Bills and Vendor Bank Proofs for every non-disputed claim in a
+    Weekly Vendor Payment Batch into a clean 2-folder ZIP (Bills/ and Bank_Details/)
+    and logs the download in the Batch timeline.
+    """
+    import io
+    import os
+    import zipfile
+    from frappe.utils.file_manager import get_file_path
+
+    if not batch_name or not frappe.db.exists("Weekly Vendor Payment Batch", batch_name):
+        frappe.throw(f"Weekly Vendor Payment Batch '{batch_name}' not found.")
+
+    batch = frappe.get_doc("Weekly Vendor Payment Batch", batch_name)
+    active_claims = [it.invoice_claim for it in (batch.items or []) if it.status != "Disputed / Excluded" and it.invoice_claim]
+    if not active_claims:
+        frappe.throw("No active vendor invoice claims found in this batch.")
+
+    buf = io.BytesIO()
+    added_files = 0
+    seen_bank_files = set()
+
+    def _safe_name(val: str) -> str:
+        return "".join(ch if (ch.isalnum() or ch in ("-", "_", ".")) else "_" for ch in str(val or "").strip())[:70]
+
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        for cname in active_claims:
+            if not frappe.db.exists("Vendor Invoice Claim", cname):
+                continue
+            cdoc = frappe.get_doc("Vendor Invoice Claim", cname)
+            rows = cdoc.items or []
+            for idx, r in enumerate(rows, start=1):
+                if getattr(r, "line_status", "") == "Disputed / Discrepancy":
+                    continue
+                bill_url = getattr(r, "receipt_attachment", None) or getattr(cdoc, "tax_invoice_attachment", None)
+                if bill_url:
+                    try:
+                        fpath = get_file_path(bill_url)
+                        if fpath and os.path.exists(fpath):
+                            ext = os.path.splitext(fpath)[1] or ".pdf"
+                            arc = f"Bills/{_safe_name(cname)}_R{idx}_{_safe_name(r.vendor_name or r.vendor)}_{_safe_name(r.invoice_number)}{ext}"
+                            zf.write(fpath, arc)
+                            added_files += 1
+                    except Exception:
+                        pass
+
+                bank_url = getattr(r, "bank_proof_attachment", None) or getattr(cdoc, "bank_proof_attachment", None)
+                vkey = (r.vendor or cdoc.vendor or "").strip()
+                if bank_url and (vkey, bank_url) not in seen_bank_files:
+                    seen_bank_files.add((vkey, bank_url))
+                    try:
+                        fpath = get_file_path(bank_url)
+                        if fpath and os.path.exists(fpath):
+                            ext = os.path.splitext(fpath)[1] or ".pdf"
+                            arc = f"Bank_Details/{_safe_name(r.vendor_name or vkey)}_BankProof{ext}"
+                            zf.write(fpath, arc)
+                            added_files += 1
+                    except Exception:
+                        pass
+
+    if added_files == 0:
+        frappe.throw("No bill or bank proof files were found on disk for the claims in this batch.")
+
+    buf.seek(0)
+    zip_bytes = buf.getvalue()
+    filename = f"{batch_name}_Bills_and_Bank_Proofs.zip"
+
+    try:
+        batch.add_comment("Comment", f"📦 <b>Bills & Bank Proofs ZIP downloaded</b> by {frappe.session.user} ({added_files} files across {len(active_claims)} claims).")
+    except Exception:
+        pass
+
+    frappe.local.response.filename = filename
+    frappe.local.response.filecontent = zip_bytes
+    frappe.local.response.type = "download"
