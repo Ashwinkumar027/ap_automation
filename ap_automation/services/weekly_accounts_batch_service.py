@@ -253,9 +253,17 @@ def audit_and_sanction_weekly_batch(batch_name: str, remarks: Optional[str] = No
     # Mark all non-disputed items as Audited / Approved
     sanctioned_total = 0.0
     for it in batch.items:
-        if it.status != "Disputed / Returned":
+        if it.status not in ("Disputed / Returned", "Returned to Employee", "Returned to Receptionist", "Returned to Accounts L1"):
             it.status = "Audited / Approved"
             sanctioned_total += flt(it.sanctioned_amount or it.claimed_amount)
+            v_id = getattr(it, "voucher_no", None) or getattr(it, "employee_claim", None)
+            if v_id and frappe.db.exists("Employee Reimbursement Claim", v_id):
+                frappe.db.set_value(
+                    "Employee Reimbursement Claim",
+                    v_id,
+                    {"status": "Pending Accounts L2", "weekly_audit_batch": batch.name},
+                    update_modified=False,
+                )
 
     batch.status = "Pending Accounts Director"
     batch.accounts_l1_auditor = user
@@ -1456,7 +1464,8 @@ def get_batch_manager_approvals(batch_name: str) -> Dict[str, Any]:
         for t in t_rows:
             lvl_low = (t.level_name or "").lower()
             act_up = (t.action or "").upper()
-            if act_up in ("APPROVED", "VERIFIED") and ("manager" in lvl_low or "hod" in lvl_low or "department" in lvl_low or t.level_number == 1):
+            is_submission = ("submission" in lvl_low or "submitted" in lvl_low or "employee claim" in lvl_low)
+            if not is_submission and act_up in ("APPROVED", "VERIFIED") and ("manager" in lvl_low or "hod" in lvl_low or "department" in lvl_low or t.level_number == 2):
                 mgr_row = t
                 break
 

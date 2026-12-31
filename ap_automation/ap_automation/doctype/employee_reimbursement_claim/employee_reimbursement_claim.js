@@ -1290,10 +1290,13 @@ frappe.ui.form.on('Employee Reimbursement Claim', {
         if (frm.$wrapper) {
             frm.$wrapper.find('.ap-reimb-mgr-approval-card').remove();
             const trail = frm.doc.approval_trail || [];
-            const mgr_row = trail.find(t =>
-                ['APPROVED', 'VERIFIED'].includes(String(t.action || '').toUpperCase()) &&
-                (/manager|hod|department/i.test(String(t.level_name || '')) || cint(t.level_number) === 1)
-            );
+            const mgr_row = trail.find(t => {
+                const lvl = String(t.level_name || '');
+                const is_sub = /submission|submitted|employee claim/i.test(lvl);
+                return !is_sub &&
+                    ['APPROVED', 'VERIFIED'].includes(String(t.action || '').toUpperCase()) &&
+                    (/manager|hod|department/i.test(lvl) || cint(t.level_number) === 2);
+            });
             const dept = frappe.utils.escape_html(frm.doc.department || 'Not Specified');
             const mgr_name = frappe.utils.escape_html(
                 (mgr_row && mgr_row.action_taken_by) || frm.doc.manager_approver || frm.doc.manager_user_id || frm.doc.reporting_manager || 'Not Mapped'
@@ -1986,14 +1989,22 @@ function render_unified_claim_header(frm) {
         'Pending Receptionist': 3,
         'Pending Admin L1 Review': 4,
         'Pending Admin L1': 4,
+        'Receptionist Verified': 4,
+        'Queued in Admin Batch': 4,
+        'Queued for Friday Admin Review': 4,
+        'Pending Admin Batch': 4,
         'Pending Admin L2 Sign-Off': 5,
         'Pending Admin L2': 5,
+        'Admin L2 Approved': 6,
         'Pending Accounts L1 Audit': 6,
         'Pending Accounts L1': 6,
+        'Accounts L1 Verified': 7,
+        'Pending Accounts Director': 7,
         'Pending Director L2 Sanction': 7,
         'Pending Accounts L2': 7,
         'Approved for Payment': 8,
         'Included in Batch': 8,
+        'Queued for Payment Release': 8,
         'Settled': 9,
         'Paid': 9
     };
