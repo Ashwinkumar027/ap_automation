@@ -343,8 +343,8 @@ class AdminWeeklyVendorClaim(Document):
         if not old_doc:
             return
 
-        # Allow Receptionist/Maker to freely fix GST, Tax Type, and TDS while still in Draft or Returned to Receptionist
-        editable_statuses = ('Draft', 'Returned to Receptionist')
+        # Allow Receptionist/Maker to freely fix GST, Tax Type, and TDS while still in Draft or Returned to Reception', 'Returned', 'Returned for Correction
+        editable_statuses = ('Draft', 'Returned to Reception', 'Returned', 'Returned for Correction')
         if self.status in editable_statuses and old_doc.status in editable_statuses:
             return
 
